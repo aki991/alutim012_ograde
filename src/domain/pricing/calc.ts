@@ -17,6 +17,8 @@ import { resolveSliding, slidingBom, type SlidingBomItem } from '../gates/slidin
 import { leafHeightOf, slidingH } from '../gates/slidingLayout';
 import { measureFinishing, finishingArea, type FinishingSummary } from './finishing';
 import { isProductionPost, isSimulationMaterial } from '../models/productionPosts';
+import { materialName as nameOfMaterial } from '../models/spec';
+import { buildCuttingList, DEFAULT_KERF_MM, DEFAULT_MIN_KEEP_MM, DEFAULT_STOCK_MM, profileUsage, type CutOptions, type ProfileCutPlan } from './cutting';
 
 const HW_GROUP: Record<HwRole, BomGroup> = {
   hinge_left: 'Šarke', hinge_right: 'Šarke', hinge: 'Šarke', lock: 'Brave', catch: 'Brave', drop_bolt: 'Brave', ground_stop: 'Nosači i spojnice', trolley: 'Točkići', carrier_kit: 'Točkići',
@@ -119,14 +121,22 @@ export interface BomLine {
   unitPriceNet: number;
   total: number;
   missingPrice: boolean;
+  /**
+   * Profil iz krojne liste (m): utrošeno (dužina komada), stvarni otpad (ostaci kraći od najkraćeg ostatka za magacin i rez testere)
+   * i ostatak za magacin. Nabavna količina = utrošeno × (1 + otpad % materijala) + stvarni otpad.
+   */
+  cut?: { usedM: number; wasteM: number; keepM: number; minKeepMm: number };
 }
+
+const DEFAULT_CUT: CutOptions = { stockMm: DEFAULT_STOCK_MM, kerfMm: DEFAULT_KERF_MM, minKeepMm: DEFAULT_MIN_KEEP_MM };
 
 export const netUnitPrice = (price: number, pricing: PricingSettings): number =>
   pricing.pricesIncludeVat ? price / (1 + pricing.vatPercent / 100) : price;
 
 interface Acc { group: BomGroup; materialId: string; qty: number; label?: string; unit?: Material['unit'] }
 
-export function buildBom(project: Project, materials: Material[], specs?: ModelSpecs, physical?: { netLengths?: boolean; includePosts?: boolean }): BomLine[] {
+export function buildBom(project: Project, materials: Material[], specs?: ModelSpecs, physical?: { netLengths?: boolean; includePosts?: boolean }, cut: CutOptions = DEFAULT_CUT): BomLine[] {
+  const original = project;
   project = withCornerConnections(project, materials);
   const layout = computeLayout(project);
   const acc = new Map<string, Acc>();
@@ -256,6 +266,8 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
     if (!mat && a.label) { line.name = a.label; line.unit = a.unit ?? (a.materialId.startsWith('gate-m:') ? 'm' : 'kom'); }
     lines.push(line);
   }
+  // naplata profila po krojnoj listi (neto dužine za plastificiranje ostaju geometrijske)
+  if (!physical?.netLengths) applyCutQuantities(lines, original, materials, specs, cut);
   const materialSum = lines.reduce((s, l) => s + l.total, 0);
   if (materialSum > 0 && CALC_RULES.extraMaterialPercent > 0) {
     const extra = (materialSum * CALC_RULES.extraMaterialPercent) / 100;
@@ -263,6 +275,35 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
   }
   const order: BomGroup[] = ['Profili ispune', 'Ramovi', 'Stubovi', 'Nosači i spojnice', 'Vijci', 'Šarke', 'Brave', 'Točkići', 'Automatika', 'Dodatni materijal'];
   return lines.sort((x, y) => order.indexOf(x.group) - order.indexOf(y.group));
+}
+
+/**
+ * Nabavna količina profila iz krojne liste: utrošeno × (1 + otpad % materijala) + stvarni otpad. Kad se isti profil javlja u više
+ * grupa (npr. ram i stub), potrošnja profila se deli po geometrijskoj dužini.
+ */
+function applyCutQuantities(lines: BomLine[], project: Project, materials: Material[], specs: ModelSpecs | undefined, cut: CutOptions): void {
+  const linear = lines.filter((l) => l.unit === 'm');
+  if (!linear.length) return;
+  const plans = new Map(buildCuttingList(project, specs, materials, cut).profiles.map((p) => [p.profile, p]));
+  const byPlan = new Map<ProfileCutPlan, BomLine[]>();
+  for (const l of linear) {
+    const plan = plans.get(l.name) ?? plans.get(nameOfMaterial(materials, l.materialId));
+    if (plan) byPlan.set(plan, [...(byPlan.get(plan) ?? []), l]);
+  }
+  const minKeepMm = cut.minKeepMm ?? DEFAULT_MIN_KEEP_MM;
+  for (const [plan, ls] of byPlan) {
+    const u = profileUsage(plan, cut.stockMm, minKeepMm);
+    const geo = ls.reduce((s, l) => s + l.geometricQty, 0);
+    for (const l of ls) {
+      const share = geo > 0 ? l.geometricQty / geo : 1 / ls.length;
+      const usedM = (u.usedMm / 1000) * share;
+      const wasteM = (u.wasteMm / 1000) * share;
+      const pct = materials.find((m) => m.id === l.materialId)?.wastePercent ?? 0;
+      l.purchaseQty = usedM * (1 + pct / 100) + wasteM;
+      l.total = l.purchaseQty * l.unitPriceNet;
+      l.cut = { usedM, wasteM, keepM: (u.keepMm / 1000) * share, minKeepMm };
+    }
+  }
 }
 
 function toLine(a: Acc, mat: Material | undefined, pricing: PricingSettings): BomLine {
@@ -363,9 +404,9 @@ export function sellingPrice(cost: number, pricing: Pick<PricingSettings, 'profi
   return cost * (1 + pct / 100);
 }
 
-export function computePrice(project: Project, materials: Material[], specs?: ModelSpecs): PriceBreakdown {
+export function computePrice(project: Project, materials: Material[], specs?: ModelSpecs, cut?: CutOptions): PriceBreakdown {
   const pricing = project.settings.pricing;
-  const bom = buildBom(project, materials, specs);
+  const bom = buildBom(project, materials, specs, undefined, cut);
   const mat = materialTotal(bom);
   const labor = laborCost(project);
   const inst = installCost(project);

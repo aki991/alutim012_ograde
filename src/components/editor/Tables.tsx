@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { cutOptions } from '../../domain/pricing/cutting';
 import { computeLayout, isSpacer, railingWidthMm } from '../../domain/geometry/layout';
 import { FENCE_MODELS, GATE_LABELS, MOUNTING_LABELS, POST_LABELS } from '../../domain/models/catalog';
 import type { Project } from '../../domain/models/types';
@@ -79,7 +80,7 @@ export function BomTable({ project, compact }: { project: Project; compact?: boo
   const materials = useAppStore((s) => s.materials);
   const specs = useAppStore((s) => s.settings.modelSpecs);
   const settings = useAppStore((s) => s.settings);
-  const bom = useMemo(() => buildBom(project, materials, specs), [project, materials, specs]);
+  const bom = useMemo(() => buildBom(project, materials, specs, undefined, cutOptions(settings)), [project, materials, specs, settings.cutting]);
   const total = bom.reduce((s, l) => s + l.total, 0);
   const rows = compact ? bom.slice(0, 6) : bom;
   return (

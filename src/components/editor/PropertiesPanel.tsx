@@ -1,4 +1,5 @@
 import { ChoiceGroup } from '../ui/ChoiceGroup';
+import { cutOptions } from '../../domain/pricing/cutting';
 import { CornerCutSettings } from './CornerCutSettings';
 import { colorHex } from '../../domain/models/catalog';
 import { isTerraceBoundary, parseTerracePostId, patchTerracePost, restoreTerracePosts, setTerracePostsEnabled } from '../../domain/geometry/terracePosts';
@@ -925,7 +926,7 @@ function PriceSummary({ project }: { project: Project }) {
   const [sketchOpen, setSketchOpen] = useState(false);
   const [reqOpen, setReqOpen] = useState(false);
   const customer = customers.find((c) => c.id === project.customerId) ?? null;
-  const price = useMemo(() => computePrice(project, materials, specs), [project, materials, specs]);
+  const price = useMemo(() => computePrice(project, materials, specs, cutOptions(settings)), [project, materials, specs, settings.cutting]);
   const money = (n: number) => fmtMoney(n, settings.currency, settings.currencyRateToEur);
   return (
     <>

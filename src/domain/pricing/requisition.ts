@@ -51,7 +51,7 @@ const EMPTY = { unitPrice: null, usedPrice: 0, wastePrice: 0, wasteMm: 0, total:
 const ceil2 = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 
 export function buildRequisition(project: Project, materials: Material[], specs: ModelSpecs | undefined, opts: CutOptions): Requisition {
-  const bom = buildBom(project, materials, specs).filter((l) => l.key !== 'extra');
+  const bom = buildBom(project, materials, specs, undefined, opts).filter((l) => l.key !== 'extra');
   const cut = buildCuttingList(project, specs, materials, opts);
   const plans = new Map(cut.profiles.map((p) => [p.profile, p]));
   const used = new Set<string>();

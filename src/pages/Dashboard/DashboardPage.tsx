@@ -1,4 +1,5 @@
 import { ArrowRight, Calculator, FileText, FolderOpen, PencilRuler, Plus, Settings2, Users, Wallet, CheckCircle2, ClipboardList } from 'lucide-react';
+import { cutOptions } from '../../domain/pricing/cutting';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PHOTOS } from '../../assets/photos';
@@ -50,7 +51,7 @@ export default function DashboardPage() {
     return {
       active: scope.filter((p) => p.status !== 'zavrseno').length,
       customers: customers.length,
-      offersValue: offers.reduce((s, p) => s + computePrice(p, materials, specs).grossTotal, 0),
+      offersValue: offers.reduce((s, p) => s + computePrice(p, materials, specs, cutOptions(settings)).grossTotal, 0),
       done: scope.filter((p) => p.status === 'zavrseno').length,
     };
   }, [projects, customers, materials, specs, period]);

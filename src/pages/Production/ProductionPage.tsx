@@ -1,4 +1,5 @@
 import { buildRl10Sheet } from '../../domain/pricing/rl10Spec';
+import { cutOptions } from '../../domain/pricing/cutting';
 import { ClipboardList, FileDown, FileSpreadsheet, Ruler } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { FrontView } from '../../components/editor/FrontView';
@@ -46,7 +47,7 @@ export default function ProductionPage() {
   const layout = computeLayout(project);
 
   const csv = () => {
-    const bom = buildBom(project, materials, specs);
+    const bom = buildBom(project, materials, specs, undefined, cutOptions(settings));
     downloadCsv([
       ['Grupa', 'Naziv', 'Jedinica', 'Geometrijska količina', 'Nabavna količina', 'Cena/JM (neto, RSD)', 'Ukupno (RSD)'],
       ...bom.map((l) => [l.group, l.name, l.unit, l.geometricQty.toFixed(3), l.purchaseQty.toFixed(3), l.unitPriceNet.toFixed(2), l.total.toFixed(2)]),

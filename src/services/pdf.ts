@@ -1,4 +1,5 @@
 import { computePrice } from '../domain/pricing/calc';
+import { cutOptions } from '../domain/pricing/cutting';
 import { buildRl10Sheet } from '../domain/pricing/rl10Spec';
 import { colorText, FENCE_MODELS, STATUS_LABELS } from '../domain/models/catalog';
 import type { AppSettings, Customer, Material, Project } from '../domain/models/types';
@@ -52,8 +53,8 @@ export async function renderBlob(pdfMake: any, def: any): Promise<Blob> {
 
 export async function buildQuotePdfBlob(project: Project, customer: Customer | null, materials: Material[], settings: AppSettings): Promise<Blob> {
   const pdfMake = await getPdfMake();
-  const incomplete = computePrice(project, materials, settings.modelSpecs).unpricedCount;
-  const price = buildQuotePrices(project, materials, settings.modelSpecs);
+  const incomplete = computePrice(project, materials, settings.modelSpecs, cutOptions(settings)).unpricedCount;
+  const price = buildQuotePrices(project, materials, settings.modelSpecs, cutOptions(settings));
   const display = quoteDisplayAmounts(price, settings.currency, settings.currencyRateToEur);
   const layout = computeLayout(project);
   const sketch = await frontViewPng(project, 1500);
@@ -124,7 +125,7 @@ export async function downloadQuotePdf(project: Project, customer: Customer | nu
 /** Spisak materijala projekta (bez cena) kao PDF: za nabavku i radionicu. */
 export async function buildProjectMaterialsPdfBlob(project: Project, customer: Customer | null, materials: Material[], settings: AppSettings): Promise<Blob> {
   const pdfMake = await getPdfMake();
-  const groups = buildMaterialList(project, materials, settings.modelSpecs);
+  const groups = buildMaterialList(project, materials, settings.modelSpecs, cutOptions(settings));
   const logos = await loadHeaderLogos();
   const info = settings.companyInfo ?? {};
   const contact = [info.address, info.phone, info.email, info.pib ? `PIB: ${info.pib}` : ''].filter(Boolean).join('  ·  ');
@@ -176,7 +177,7 @@ export async function downloadProjectMaterialsPdf(project: Project, customer: Cu
 
 /** Spisak materijala projekta kao tabela (CSV, otvara se u Excelu). */
 export function downloadProjectMaterialsCsv(project: Project, customer: Customer | null, materials: Material[], settings: AppSettings): void {
-  const rows = materialListRows(project, customer?.name ?? null, buildMaterialList(project, materials, settings.modelSpecs));
+  const rows = materialListRows(project, customer?.name ?? null, buildMaterialList(project, materials, settings.modelSpecs, cutOptions(settings)));
   downloadCsv(rows, `spisak_materijala_${safeFilename(project.quoteNo || project.name)}.csv`);
 }
 

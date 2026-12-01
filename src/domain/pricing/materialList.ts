@@ -1,4 +1,5 @@
 import { BOM_GROUPS } from '../models/spec';
+import type { CutOptions } from './cutting';
 import type { ModelSpecs } from '../models/spec';
 import type { Material, Project } from '../models/types';
 import { buildBom, type BomGroup } from './calc';
@@ -19,9 +20,9 @@ export interface MaterialListLine {
 
 export interface MaterialListGroup { group: BomGroup; lines: MaterialListLine[] }
 
-export function buildMaterialList(project: Project, materials: Material[], specs?: ModelSpecs): MaterialListGroup[] {
+export function buildMaterialList(project: Project, materials: Material[], specs?: ModelSpecs, cut?: CutOptions): MaterialListGroup[] {
   // „Dodatni sitni materijal (% od materijala)“ je paušal u ceni, ne materijal koji se nabavlja
-  const bom = buildBom(project, materials, specs).filter((l) => l.key !== 'extra');
+  const bom = buildBom(project, materials, specs, undefined, cut).filter((l) => l.key !== 'extra');
   return BOM_GROUPS
     .map((group) => ({
       group,

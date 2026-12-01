@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { Undo2 } from 'lucide-react';
 import { buildBom, computePrice } from '../../domain/pricing/calc';
-import { buildCuttingList, cutOptions, DEFAULT_MIN_KEEP_MM, profileUsage, type ProfileUsage } from '../../domain/pricing/cutting';
-import { materialName } from '../../domain/models/spec';
+import { cutOptions, DEFAULT_MIN_KEEP_MM } from '../../domain/pricing/cutting';
 import { followsKgPrice, priceFromKg } from '../../domain/pricing/kgPrice';
 import { previousPrice, previousPricing, pricingRestored, pricingWithNew, withNewPrice, withRestoredPrice } from '../../domain/pricing/previousPrice';
 import type { PricingPriceKey, Project } from '../../domain/models/types';
@@ -20,18 +19,12 @@ export function CalcModal({ project, onClose }: { project: Project; onClose: () 
   const settings = useAppStore((s) => s.settings);
   const mutate = useAppStore((s) => s.mutate);
   const upsertMaterial = useAppStore((s) => s.upsertMaterial);
-  const bom = useMemo(() => buildBom(project, materials, specs), [project, materials, specs]);
-  const price = useMemo(() => computePrice(project, materials, specs), [project, materials, specs]);
-  // utrošen i otpadni materijal po profilu iz krojne liste; otpad = sve kraće od najkraćeg ostatka za magacin
-  const opts = cutOptions(settings);
-  const minKeep = opts.minKeepMm ?? DEFAULT_MIN_KEEP_MM;
-  const usage = useMemo(() => {
-    const list = buildCuttingList(project, specs, materials, opts);
-    return new Map<string, ProfileUsage>(list.profiles.map((p) => [p.profile, profileUsage(p, opts.stockMm, minKeep)]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, materials, specs, opts.stockMm, opts.kerfMm, opts.saveMaterial, minKeep]);
-  const usageOf = (name: string, materialId: string) => usage.get(name) ?? usage.get(materialName(materials, materialId));
-  const anyUsage = bom.some((l) => l.unit === 'm' && usageOf(l.name, l.materialId));
+  // profili: količina iz krojne liste = utrošeno × (1 + otpad % materijala) + stvarni otpad (sve kraće od najkraćeg ostatka za magacin)
+  const cut = cutOptions(settings);
+  const minKeep = cut.minKeepMm ?? DEFAULT_MIN_KEEP_MM;
+  const bom = useMemo(() => buildBom(project, materials, specs, undefined, cutOptions(settings)), [project, materials, specs, settings.cutting]);
+  const price = useMemo(() => computePrice(project, materials, specs, cutOptions(settings)), [project, materials, specs, settings.cutting]);
+  const anyUsage = bom.some((l) => l.cut);
   const pr = project.settings.pricing;
   const money = (n: number) => fmtMoney(n, settings.currency, settings.currencyRateToEur);
   // iznosi se čuvaju u dinarima; u evrima se prikazuju i unose preračunati po kursu
@@ -68,11 +61,12 @@ export function CalcModal({ project, onClose }: { project: Project; onClose: () 
             <tbody>
               {bom.map((l) => {
                 const mat = materials.find((m) => m.id === l.materialId);
-                const u = l.unit === 'm' ? usageOf(l.name, l.materialId) : undefined;
+                const u = l.cut;
+                const pct = mat?.wastePercent ?? 0;
                 return (
                   <tr key={l.key}>
                     <td className="td !px-2"><div className="font-medium text-[13px] leading-snug break-words">{l.name}</div><div className="text-[11px] text-muted">{l.group}{l.group !== 'Dodatni materijal' && (l.missingPrice || l.unitPriceNet <= 0) && <span className="text-amber-800"> · {l.missingPrice ? 'materijal nije u cenovniku' : 'cena 0 — proveriti'}</span>}</div>
-                      {u && <div className="text-[11px] text-muted tabular-nums" data-testid={`calc-usage-${l.materialId}`}>Utrošeno {fmtNum(u.usedMm / 1000, 2)} m · <span className="text-amber-800">otpad {fmtNum(u.wasteMm / 1000, 2)} m</span>{u.keepMm > 0 && <> · ostatak za magacin {fmtNum(u.keepMm / 1000, 2)} m</>}</div>}
+                      {u && <div className="text-[11px] text-muted tabular-nums" data-testid={`calc-usage-${l.materialId}`}>Utrošeno {fmtNum(u.usedM, 2)} m{pct > 0 && <> + {fmtNum(pct, pct % 1 ? 1 : 0)}%</>} · <span className="text-amber-800">otpad {fmtNum(u.wasteM, 2)} m</span>{u.keepM > 0 && <> · ostatak za magacin {fmtNum(u.keepM, 2)} m</>}</div>}
                     </td>
                     <td className="td !px-2 text-right tabular-nums text-[13px]" title={`Geometrijski: ${fmtNum(l.geometricQty, 2)} ${l.unit}`}>{fmtNum(l.purchaseQty, l.unit === 'kom' ? 0 : 2)}<span className="text-muted"> {l.unit}</span></td>
                     <td className="td !px-2 text-right">
@@ -93,7 +87,7 @@ export function CalcModal({ project, onClose }: { project: Project; onClose: () 
               <tr className="bg-slate-50 font-semibold"><td className="td !px-2" colSpan={3}>Materijal ukupno (neto, {settings.currency})</td><td className="td !px-2 text-right tabular-nums">{fmtNum(cur(price.materialTotal), settings.currency === 'EUR' ? 2 : 0)}</td></tr>
             </tbody>
           </table>
-          {anyUsage && <p className="text-[11.5px] text-muted mt-1.5" data-testid="calc-waste-note">Utrošeno i otpad su iz krojne liste. Otpad je sve kraće od {fmtNum(minKeep, 0)} mm (Podešavanja → Sečenje materijala → Najkraći ostatak za magacin), uključujući rez testere.</p>}
+          {anyUsage && <p className="text-[11.5px] text-muted mt-1.5" data-testid="calc-waste-note">Količina profila = utrošeno iz krojne liste + procenat otpada materijala iz cenovnika + stvarni otpad. Otpad je sve kraće od {fmtNum(minKeep, 0)} mm (Podešavanja → Sečenje materijala → Najkraći ostatak za magacin), uključujući rez testere. Ostatak za magacin se ne naplaćuje.</p>}
           <FinishingSummary value={price.finishing} />
         </div>
 

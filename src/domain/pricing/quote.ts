@@ -1,4 +1,5 @@
 import { computeLayout } from '../geometry/layout';
+import type { CutOptions } from './cutting';
 import type { ModelSpecs } from '../models/spec';
 import type { Material, Project } from '../models/types';
 import { buildBom, buildElementFinishing, computePrice } from './calc';
@@ -18,8 +19,8 @@ const shares = (total: number, weights: number[]): number[] => {
  * dele se po širini elemenata. Izrada/ugradnja kapije ostaje na kapiji; plastificiranje prati površinu.
  * Zarada, popust i PDV primenjuju se istim faktorom kao u postojećoj kalkulaciji celog projekta.
  */
-export function buildQuotePrices(project: Project, materials: Material[], specs?: ModelSpecs): QuotePrices {
-  const price = computePrice(project, materials, specs);
+export function buildQuotePrices(project: Project, materials: Material[], specs?: ModelSpecs, cut?: CutOptions): QuotePrices {
+  const price = computePrice(project, materials, specs, cut);
   const layout = computeLayout(project);
   const indices = project.items.flatMap((it, i) => it.kind === 'opening' ? [] : [i]);
   if (!indices.length) return { elements: [], totalRsd: price.grossTotal };
@@ -30,7 +31,7 @@ export function buildQuotePrices(project: Project, materials: Material[], specs?
   });
   const costs = indices.map(() => 0);
   const add = (values: number[]) => values.forEach((v, i) => { costs[i] += v; });
-  const bom = buildBom(project, materials, specs);
+  const bom = buildBom(project, materials, specs, undefined, cut);
   for (const line of bom.filter((l) => l.materialId !== 'extra')) {
     const own = quantities.map((q) => q.get(line.key) ?? 0);
     add(shares(line.total, own.some((q) => q > 0) ? own : widths));

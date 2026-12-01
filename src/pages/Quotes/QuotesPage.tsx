@@ -1,4 +1,5 @@
 import { computeLayout, isSpacer, railingWidthMm } from '../../domain/geometry/layout';
+import { cutOptions } from '../../domain/pricing/cutting';
 import { FileDown, Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -31,8 +32,8 @@ export default function QuotesPage() {
   const project = projects.find((p) => p.id === id) ?? projects.find((p) => p.id === currentProjectId()) ?? sorted[0];
   useEffect(() => { if (id && project) openProject(project.id); }, [id, project?.id, openProject]);
   const customer = customers.find((c) => c.id === project?.customerId) ?? null;
-  const price = useMemo(() => (project ? computePrice(project, materials, specs) : null), [project, materials, specs]);
-  const bom = useMemo(() => (project ? buildBom(project, materials, specs) : []), [project, materials, specs]);
+  const price = useMemo(() => (project ? computePrice(project, materials, specs, cutOptions(settings)) : null), [project, materials, specs, settings.cutting]);
+  const bom = useMemo(() => (project ? buildBom(project, materials, specs, undefined, cutOptions(settings)) : []), [project, materials, specs, settings.cutting]);
 
   if (!project || !price) return <Page><PageHeader title="Ponude" /><EmptyState title="Nema projekata" text="Napravite projekat da biste videli ponudu." /></Page>;
   const demo = materials.some((m) => m.demo);
