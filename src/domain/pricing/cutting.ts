@@ -443,3 +443,25 @@ export function buildCuttingList(project: Project, specs: ModelSpecs | undefined
     notes,
   };
 }
+
+/** Potrošnja jednog profila iz krojne liste (mm): dužina komada, otpad (ostaci kraći od najkraćeg ostatka za magacin i rez testere) i ostaci za magacin. */
+export interface ProfileUsage { usedMm: number; wasteMm: number; keepMm: number }
+
+/**
+ * Utrošen i otpadni materijal po profilu. Otpad je sve što posle sečenja ostane kraće od `minKeepMm` (i materijal koji odnese rez testere);
+ * ostatak dug bar `minKeepMm` ide u magacin i nije otpad. Komad duži od šipke računa se kao utrošen.
+ */
+export function profileUsage(plan: ProfileCutPlan, stockMm: number, minKeepMm: number): ProfileUsage {
+  let usedMm = plan.oversize.reduce((s, p) => s + p.lengthMm, 0);
+  let wasteMm = 0;
+  let keepMm = 0;
+  for (const b of plan.bars) {
+    const pieces = b.pieces.reduce((s, p) => s + p.lengthMm - (p.share ?? 0), 0);
+    const left = Math.max(0, b.leftoverMm);
+    usedMm += pieces;
+    // isto pravilo kao knjiženje u magacin: ostatak zaokružen na ceo mm, dug bar minKeepMm
+    if (left > 0 && Math.floor(left) >= minKeepMm) keepMm += left; else wasteMm += left;
+    wasteMm += Math.max(0, barLength(b, stockMm) - pieces - left);
+  }
+  return { usedMm, wasteMm, keepMm };
+}
