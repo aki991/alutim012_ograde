@@ -42,4 +42,26 @@ describe('trebovanje materijala', () => {
     expect(l3.qty).toBe(first.calc);
     expect(setRequisitionQty(edited, first.key, null).requisition).toBeUndefined();
   });
+
+  it('cena šipke se deli na iskorišćeni deo i otpad; masa se sabira', () => {
+    const p = project();
+    const req = buildRequisition(p, SEED_MATERIALS, undefined, opts);
+    const lines = req.groups.flatMap((g) => g.lines);
+    const bar = lines.find((l) => l.unit === 'šipka' && l.unitPrice !== null)!;
+    expect(bar).toBeDefined();
+    expect(bar.total).toBeCloseTo(bar.unitPrice! * bar.qty, 6);
+    expect(bar.usedPrice + bar.wastePrice).toBeCloseTo(bar.total, 6);
+    expect(bar.wasteMm).toBeGreaterThanOrEqual(0);
+    expect(bar.wasteMm).toBeLessThan(bar.qty * opts.stockMm);
+    // šipka dodata ručno je ceo otpad
+    const extra = buildRequisition(setRequisitionQty(p, bar.key, bar.qty + 1), SEED_MATERIALS, undefined, opts).groups.flatMap((g) => g.lines).find((l) => l.key === bar.key)!;
+    expect(extra.usedPrice).toBeCloseTo(bar.usedPrice, 6);
+    expect(extra.wastePrice).toBeCloseTo(bar.wastePrice + bar.unitPrice!, 6);
+    expect(extra.wasteMm).toBeCloseTo(bar.wasteMm + opts.stockMm, 6);
+    const t = req.totals;
+    expect(t.total).toBeCloseTo(lines.reduce((s, l) => s + l.total, 0), 6);
+    expect(t.usedPrice + t.wastePrice).toBeCloseTo(t.total, 6);
+    expect(t.kg).toBeCloseTo(lines.reduce((s, l) => s + (l.kg ?? 0), 0), 6);
+    expect(t.kg).toBeGreaterThan(0);
+  });
 });
