@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Gate } from '../../domain/models/types';
 import { hingeCountFor } from '../../domain/gates/hingeRule';
-import { DIM_BY_KEY, fmt, hingePositions, VIEW_LABEL, type GateDesign, type GateResult } from '../../domain/gates/design';
+import { DIM_BY_KEY, dimLabel, fmt, hingePositions, VIEW_LABEL, type GateDesign, type GateResult } from '../../domain/gates/design';
+import { panelPoses, panelStarts, panelWidthOf, RAIL_END_MARGIN, railLayout, railPoints, wheelInset, type RadiusSpec } from '../../domain/gates/radiusGate';
 
 /**
  * Skica kapije uz mere: zatvoren i otvoren položaj, referentne ivice (montažna lica stubova, ivice otvora), kote i zazori.
@@ -69,6 +70,7 @@ export function GateSketchSvg({ gate, res, onPick, width = 900, showDims = true,
   const W = v('W') ?? 0;
   const H = v('H') ?? gate.heightMm;
   const from = VIEW_LABEL;
+  if (res.system === 'radius') return <RadiusSketch gate={gate} res={res} W={W} H={H} from={from} onPick={onPick} width={width} showDims={showDims} postHs={postHs} postWs={postWs} />;
   if (res.system === 'cantilever' || res.system === 'rail') return <SlidingSketch gate={gate} res={res} W={W} H={H} from={from} onPick={onPick} width={width} showDims={showDims} postHs={postHs} postWs={postWs} />;
   return <SwingSketch gate={gate} res={res} W={W} H={H} from={from} onPick={onPick} width={width} showDims={showDims} postHs={postHs} postWs={postWs} />;
 }
@@ -432,6 +434,161 @@ function SlidingSketch({ gate, res, W, H, from, onPick, width, showDims, postHs,
         {P !== null && <D x0={W} x1={W + P} y={ground2 + 34} k="P" val={P} />}
         <D x0={W} x1={W + (res.derived.Pmin ?? 0)} y={ground2 + 78} k="R" val={res.derived.Pmin ?? null} sub="potrebno Pmin" />
       </>)}
+    </svg>
+  );
+}
+
+/**
+ * Radijus klizna kapija: gore je zatvorena kapija gledano sa ulice (platna sa razmacima i šarkama, po dva točkića na svakom platnu,
+ * šina i mesto loma), a dole osnova otvorene kapije (odozgo): šina prava pa u luk ka dvorištu, platna na punom hodu po šini,
+ * radijus, ugao luka i prepreke duž ograde i u dvorištu. Sve u istoj razmeri; otvaranje ulevo crta se kao ogledalo.
+ */
+function RadiusSketch({ gate, res, W, H, from, onPick, width, showDims, postHs, postWs }: P & { showDims: boolean; postHs?: (number | undefined)[]; postWs?: (number | undefined)[] }) {
+  const v = (k: string): number | null => res.values[k]?.v ?? null;
+  const right = gate.opening !== 'left';
+  const pLw = postWs?.[0] ?? POST; const pRw = postWs?.[1] ?? POST;
+  const gB = v('gB') ?? 0;
+  // nepoznata mera se crta kao pretpostavka, da se kapija uvek prepozna
+  const a = v('a') ?? 0; const b = v('b') ?? 0;
+  const L = Math.max(v('L') ?? W + a + b, 100);
+  const n = Math.max(2, Math.round(v('nP') ?? 3)); const gp = v('gP') ?? 30;
+  const Rr = v('Rr') ?? 1500; const ang = v('ang') ?? 90; const bend = v('bend') ?? L + 150;
+  const S = v('S'); const hop = S ?? W + a;
+  const P = v('P'); const Pz = v('Pz'); const nH = Math.max(1, Math.round(v('hJ') ?? 2));
+  const r: RadiusSpec = { panels: n, radiusMm: Rr, angleDeg: ang, gapMm: gp, bendAtMm: bend };
+  const pw = panelWidthOf(r, L);
+  const starts = panelStarts(r, L);
+  const ins = wheelInset(pw);
+  const rl = railLayout(r, L, ins - RAIL_END_MARGIN, hop);
+  const poses = panelPoses(r, L, rl, hop);
+  const pts = railPoints(rl, 40);
+  // lokalne mere kapije (X od prednje ivice krila) → mere skice (x = 0 je leva ivica otvora)
+  const dx = (x: number) => x - a;
+  let maxX = W + pRw; let maxZ = 0;
+  for (const q of pts) { maxX = Math.max(maxX, dx(q.x)); maxZ = Math.max(maxZ, q.z); }
+  for (const p of poses) for (const q of [p.front, p.back]) { maxX = Math.max(maxX, dx(q.x)); maxZ = Math.max(maxZ, q.z); }
+  if (P !== null) maxX = Math.max(maxX, W + P);
+  if (res.derived.Pmin) maxX = Math.max(maxX, W + res.derived.Pmin);
+  if (Pz !== null) maxZ = Math.max(maxZ, Pz);
+  const left0 = Math.min(-a, dx(rl.start)) - pLw - 100;
+  const extent = maxX + 200;
+  const leftM = showDims ? 70 : 20; const rightM = showDims ? 60 : 20;
+  const s = (width - leftM - rightM) / (extent - left0);
+  const X = (x: number) => (right ? x - left0 : extent - x) * s + leftM;
+  const xs = (x0: number, x1: number) => [Math.min(X(x0), X(x1)), Math.abs(X(x1) - X(x0))] as const;
+  const pL = postHs?.[0] ?? H; const pR = postHs?.[1] ?? H; const Hmax = Math.max(H + gB, pL, pR);
+  const hPx = H * s;
+  const top1 = showDims ? 96 : 40;
+  const ground1 = top1 + Hmax * s + 10;
+  const D = ({ x0, x1, y, k, val, text, sub, bold, color }: { x0: number; x1: number; y: number; k?: string; val?: number | null; text?: string; sub?: string; bold?: boolean; color?: string }) => {
+    const [l, w] = xs(x0, x1);
+    const miss = k !== undefined && val === null;
+    const lbl = k ? dimLabel(k, 'radius') : '';
+    return <DimPx k={k} x={l} y={y} len={w} missing={miss} text={text ?? (miss ? '?' : fmt(val ?? 0, ''))} sub={sub ?? (k ? lbl.replace(/ \(.*\)$/, '') : undefined)} bold={bold} color={color} onPick={onPick} tip={k ? `${lbl}${DIM_BY_KEY[k]?.ref ? ` (${DIM_BY_KEY[k].ref})` : ''}${miss ? ' — nije uneto' : ''}` : undefined} />;
+  };
+  const bottom = ground1 - gB * s;
+  const top = bottom - hPx;
+  const wr = Math.max(3, Math.min(7, 60 * s));
+  const frameBottom = bottom - wr * 2;
+  const hingeF = nH <= 1 ? [0.5] : Array.from({ length: nH }, (_, j) => 0.14 + (0.72 * j) / (nH - 1));
+  const assumed = v('Wp') === null || v('L') === null;
+  // osnova: z raste ka dvorištu (naniže)
+  const planTitleY = ground1 + (showDims ? 110 : 40);
+  const planY = planTitleY + (showDims ? 70 : 30);
+  const Z = (z: number) => planY + z * s;
+  const planDepth = maxZ * s;
+  const total = planY + planDepth + (showDims ? 60 : 36);
+  const railD = pts.map((q, i) => `${i ? 'L' : 'M'} ${X(dx(q.x))} ${Z(q.z)}`).join(' ');
+  // središte luka i sredina luka (za kotu radijusa)
+  const cx = dx(rl.bend); const cz = rl.R;
+  const mid = { x: dx(rl.bend + rl.R * Math.sin(rl.theta / 2)), z: rl.R * (1 - Math.cos(rl.theta / 2)) };
+  const angPos = { x: cx + Math.sin(rl.theta / 4) * Math.min(rl.R * 0.35, 400), z: cz - Math.cos(rl.theta / 4) * Math.min(rl.R * 0.35, 400) };
+  const pick = (k: string) => (onPick ? () => onPick(k) : undefined);
+  return (
+    <svg viewBox={`0 0 ${width} ${total}`} xmlns="http://www.w3.org/2000/svg" width="100%" data-testid="gate-sketch" data-system="radius" className="bg-white">
+      <text x={20} y={16} fontSize={12} fontWeight={700} fill={INK}>Zatvoreno — {from}, otvaranje {right ? 'udesno' : 'ulevo'} · {n} platna na šarkama</text>
+      {/* platna su sa strane dvorišta, iza stubova gledano sa ulice: prvo platna, pa stubovi */}
+      {starts.map((x0, i) => {
+        const [lx, lw] = xs(dx(x0), dx(x0 + pw));
+        const slats = Math.max(Math.floor((frameBottom - top) / 7), 1);
+        return (
+          <g key={i} data-testid={`sk-radius-panel-${i}`}>
+            {showDims ? <rect x={lx} y={top} width={lw} height={frameBottom - top} fill="#fef2f2" /> : <>
+              <rect x={lx} y={top} width={lw} height={frameBottom - top} fill="#fff" />
+              {Array.from({ length: slats }, (_, j) => <rect key={j} x={lx + 3} y={top + 3 + j * ((frameBottom - top - 6) / slats)} width={Math.max(lw - 6, 0)} height={((frameBottom - top - 6) / slats) * 0.62} fill="#374151" />)}
+            </>}
+            <rect x={lx} y={top} width={lw} height={frameBottom - top} fill="none" stroke={showDims ? INK : '#dc2626'} strokeWidth={2} strokeDasharray={assumed ? '5 4' : undefined} />
+            {showDims && <text x={lx + lw / 2} y={top + (frameBottom - top) / 2} textAnchor="middle" fontSize={11.5} fill={INK}>platno {i + 1}</text>}
+            {/* dva točkića na svakom platnu */}
+            {[x0 + ins, x0 + pw - ins].map((xw) => <circle key={xw} data-testid="sk-radius-wheel" cx={X(dx(xw))} cy={bottom - wr} r={wr} fill="#fff" stroke={INK} strokeWidth={1.4} />)}
+            {/* šarke prema sledećem platnu */}
+            {i < n - 1 && hingeF.map((f) => <rect key={f} data-testid="sk-radius-hinge" x={X(dx(x0 + pw + gp / 2)) - 3} y={top + (frameBottom - top) * f - 6} width={6} height={12} fill={GREEN} />)}
+          </g>
+        );
+      })}
+      {[[-pLw, 0, pL, 'l'], [W, W + pRw, pR, 'r']].map(([x0, x1, h, id]) => { const [px, w] = xs(x0 as number, x1 as number); return <rect key={id as string} data-testid={`sk-closed-post-${id}`} x={px} y={ground1 - (h as number) * s} width={w} height={(h as number) * s} fill={showDims ? '#e5e7eb' : '#000'} stroke={INK} />; })}
+      <line x1={leftM - 10} y1={ground1} x2={width - rightM + 10} y2={ground1} stroke={INK} strokeWidth={1.5} />
+      {/* šina: pravi deo do loma; luk ide u dvorište (sa ulice se vidi skraćeno, isprekidano) */}
+      <g data-testid="sk-radius-rail">
+        {(() => { const [l, w] = xs(dx(rl.start), dx(rl.bend)); return <rect x={l} y={ground1 - 3} width={w} height={3} fill="#9ca3af" stroke={INK} strokeWidth={0.6} />; })()}
+        <line x1={X(dx(rl.bend))} y1={ground1 - 1.5} x2={X(Math.max(...pts.map((q) => dx(q.x))))} y2={ground1 - 1.5} stroke="#9ca3af" strokeWidth={2} strokeDasharray="5 3" />
+        <line data-testid="sk-radius-bend" x1={X(dx(rl.bend))} y1={ground1 - 14} x2={X(dx(rl.bend))} y2={ground1 + 6} stroke={MISS} strokeWidth={1.5} />
+        <text x={X(dx(rl.bend)) + (right ? 4 : -4)} y={ground1 - 16} fontSize={9.5} fill={MISS} textAnchor={right ? 'start' : 'end'}>lom šine — luk ka dvorištu</text>
+      </g>
+      <text x={leftM} y={ground1 + 14} fontSize={9.5} fill="#6b7280">gotova kota podloge</text>
+      {showDims && (<>
+        <D x0={-a} x1={0} y={top1 - 22} k="a" val={v('a')} sub="prepust (a)" />
+        <D x0={0} x1={W} y={top1 - 22} k="W" val={W} bold sub="svetli otvor" text={`${fmt(W, '')} mm`} />
+        <D x0={W} x1={dx(L)} y={top1 - 22} k="b" val={v('b')} sub="prepust (b)" />
+        <D x0={-a} x1={dx(L)} y={top1 - 56} k="L" val={v('L')} bold text={v('L') === null ? '?' : `${fmt(v('L'), '')} mm`} sub={`krilo: ${n} platna + ${n - 1} razmaka`} />
+        <DimPx k="H" vertical x={leftM - 36} y={bottom} len={hPx} bold text={`Kapija H: ${fmt(H, '')} mm`} onPick={onPick} />
+        <D x0={dx(starts[0])} x1={dx(starts[0] + pw)} y={ground1 + 34} k="Wp" val={v('Wp')} sub="širina platna" />
+        <D x0={dx(starts[0] + pw)} x1={dx(starts[1])} y={ground1 + 34} k="gP" val={v('gP')} sub="razmak (šarke)" />
+        <D x0={-a} x1={dx(rl.bend)} y={ground1 + 72} k="bend" val={v('bend')} sub="šina se lomi na (od prednje ivice krila)" color={MISS} />
+      </>)}
+
+      {/* osnova: otvorena kapija odozgo */}
+      <g data-testid="sk-radius-plan">
+        <text x={20} y={planTitleY} fontSize={12} fontWeight={700} fill={INK}>Otvoreno — osnova (odozgo), hod {S === null ? '?' : fmt(S, '')} · luk R {fmt(Rr, '')} / {fmt(ang, '°')}</text>
+        <text x={X(W / 2)} y={planY - 10} fontSize={9.5} textAnchor="middle" fill="#6b7280">ulica</text>
+        <text x={X(W / 2)} y={planY + Math.max(planDepth, 30) - 6} fontSize={9.5} textAnchor="middle" fill="#6b7280">dvorište</text>
+        {/* linija ograde i stubovi */}
+        <line x1={leftM - 10} y1={planY} x2={X(-pLw)} y2={planY} stroke="#9ca3af" strokeWidth={1} />
+        <line x1={X(W + pRw)} y1={planY} x2={width - rightM + 10} y2={planY} stroke="#9ca3af" strokeWidth={1} />
+        {[[-pLw, 0], [W, W + pRw]].map(([x0, x1]) => { const [px, w] = xs(x0, x1); return <rect key={x0} x={px} y={planY - w / 2} width={w} height={w} fill="#e5e7eb" stroke={INK} />; })}
+        {/* šina sa lukom */}
+        <path d={railD} fill="none" stroke="#9ca3af" strokeWidth={4} strokeLinejoin="round" data-testid="sk-radius-plan-rail" />
+        {/* zatvoren položaj platana (isprekidano) */}
+        {starts.map((x0, i) => { const [l, w] = xs(dx(x0), dx(x0 + pw)); return <rect key={i} x={l} y={planY - 3} width={w} height={6} fill="none" stroke="#9ca3af" strokeDasharray="4 3" />; })}
+        {/* platna na punom hodu */}
+        {poses.map((p, i) => (
+          <g key={i} data-testid={`sk-plan-panel-${i}`}>
+            <line x1={X(dx(p.front.x))} y1={Z(p.front.z)} x2={X(dx(p.back.x))} y2={Z(p.back.z)} stroke={INK} strokeWidth={4} strokeLinecap="butt" />
+            {p.wheels.map((q, j) => <circle key={j} cx={X(dx(q.x))} cy={Z(q.z)} r={2.6} fill="#fff" stroke={INK} strokeWidth={1} />)}
+            {i < poses.length - 1 && <line x1={X(dx(p.back.x))} y1={Z(p.back.z)} x2={X(dx(poses[i + 1].front.x))} y2={Z(poses[i + 1].front.z)} stroke={GREEN} strokeWidth={2} />}
+          </g>
+        ))}
+        {/* radijus i ugao luka */}
+        <g data-testid="sk-dim-Rr" style={{ cursor: onPick ? 'pointer' : undefined }} onClick={pick('Rr')}>
+          <title>Radijus šine (osa šine)</title>
+          <line x1={X(cx)} y1={Z(cz)} x2={X(mid.x)} y2={Z(mid.z)} stroke={BLUE} strokeWidth={1} strokeDasharray="5 3" />
+          <circle cx={X(cx)} cy={Z(cz)} r={2.5} fill={BLUE} />
+          <text x={(X(cx) + X(mid.x)) / 2 + 4} y={(Z(cz) + Z(mid.z)) / 2} fontSize={11} fontWeight={700} fill={BLUE}>R {fmt(Rr, '')}</text>
+        </g>
+        <g data-testid="sk-dim-ang" style={{ cursor: onPick ? 'pointer' : undefined }} onClick={pick('ang')}>
+          <title>Ugao luka šine</title>
+          <text x={X(angPos.x)} y={Z(angPos.z)} fontSize={10.5} fontWeight={700} fill={BLUE} textAnchor="middle">{fmt(ang, '°')}</text>
+        </g>
+        {showDims && <D x0={-a} x1={-a + hop} y={planY - 30} k="S" val={S} sub="hod (prednja ivica duž šine)" />}
+        {/* prepreke: duž ograde (P) i u dvorištu (Pz) */}
+        {P !== null && <g data-testid="sk-obstacle"><line x1={X(W + P)} y1={planY - 20} x2={X(W + P)} y2={planY + planDepth + 10} stroke={MISS} strokeWidth={2} /><text x={X(W + P) + (right ? 4 : -4)} y={planY - 22} fontSize={10} fill={MISS} textAnchor={right ? 'start' : 'end'}>prepreka (P)</text></g>}
+        {Pz !== null && <g data-testid="sk-obstacle-z" style={{ cursor: onPick ? 'pointer' : undefined }} onClick={pick('Pz')}><line x1={X(0)} y1={Z(Pz)} x2={X(maxX)} y2={Z(Pz)} stroke={MISS} strokeWidth={2} /><text x={X(0)} y={Z(Pz) - 4} fontSize={10} fill={MISS} textAnchor={right ? 'start' : 'end'}>prepreka u dvorištu (Pz {fmt(Pz, '')})</text></g>}
+        {showDims && maxZ > 0 && (() => {
+          const fz = Math.max(0, ...poses.flatMap((p) => [p.front.z, p.back.z]));
+          const xr = right ? width - rightM + 26 : leftM - 26;
+          return fz > 1 ? <DimPx vertical x={xr} y={Z(fz)} len={fz * s} text={fmt(fz, '')} sub="u dvorište" color={GREEN} /> : null;
+        })()}
+      </g>
     </svg>
   );
 }

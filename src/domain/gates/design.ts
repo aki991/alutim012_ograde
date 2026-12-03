@@ -1,4 +1,6 @@
 import type { Gate } from '../models/types';
+import { hingesPerJointOf, openFootprint, RAIL_END_MARGIN, radiusOf, railLayout, sagitta, wheelInset, type RadiusSpec } from './radiusGate';
+import { travelOf } from './slidingAssembly';
 
 /**
  * Mere kapije koje radnik zadaje ručno (modul „Mere kapije“). Svaka promenljiva kota ima svoj ključ, poreklo (ručno, šablon,
@@ -8,10 +10,12 @@ import type { Gate } from '../models/types';
  *   jednokrilna W = gH + Wk + gZ
  *   samonoseća  L = W + a + b + T,  Smin = W + a + e,  Pmin = b + T + S + R,  d = S − W − a
  *   po šini     L = W + a + b,      Smin = W + a + e,  Pmin = b + S + R,      šina = S + razmak točkova + 2 × rezerva
+ *   radijus     L = W + a + b,      L = n × platno + (n − 1) × razmak,  Smin = W + a + e; platna na punom hodu skreću na luk šine,
+ *               pa se bočni prostor (duž ograde) i dubina u dvorištu računaju iz položaja platana (vidi radiusGate)
  * Svaka jednačina ima kotu koju računa aplikacija (radnik je bira); ako su sve kote zadate i ne slažu se, prikazuje se odstupanje.
  */
 
-export type GateSystem = 'swing_double' | 'swing_single' | 'cantilever' | 'rail';
+export type GateSystem = 'swing_double' | 'swing_single' | 'cantilever' | 'rail' | 'radius';
 export type SlideSystem = 'cantilever' | 'rail';
 export type DimOrigin = 'rucno' | 'sablon' | 'katalog' | 'proracun' | 'projekat' | 'kota';
 export type DimStatus = 'radna' | 'izmerena' | 'potvrdjena';
@@ -27,7 +31,7 @@ export interface DimValue {
   status?: DimStatus;
 }
 
-export type DimGroup = 'otvor' | 'teren' | 'zazori' | 'krila' | 'okovi' | 'klizanje' | 'kolica' | 'ram';
+export type DimGroup = 'otvor' | 'teren' | 'zazori' | 'krila' | 'okovi' | 'klizanje' | 'platna' | 'kolica' | 'ram';
 
 export interface DimDef {
   key: string;
@@ -44,8 +48,11 @@ export interface DimDef {
 }
 
 const SW: GateSystem[] = ['swing_double', 'swing_single'];
-const SL: GateSystem[] = ['cantilever', 'rail'];
-const ALL: GateSystem[] = ['swing_double', 'swing_single', 'cantilever', 'rail'];
+const SL: GateSystem[] = ['cantilever', 'rail', 'radius'];
+const ALL: GateSystem[] = ['swing_double', 'swing_single', 'cantilever', 'rail', 'radius'];
+const RAD: GateSystem[] = ['radius'];
+/** kote radijus kapije koje su podešavanja same kapije (Gate.sliding.radius): čitaju se iz projekta i upisuju u projekat */
+export const RADIUS_SPEC_KEYS = ['nP', 'gP', 'hJ', 'Rr', 'bend', 'ang'] as const;
 
 export const DIM_DEFS: DimDef[] = [
   { key: 'W', label: 'Svetli otvor (usvojen)', part: 'Otvor', ref: 'između dogovorenih montažnih lica stubova', group: 'otvor', systems: ALL, min: 1 },
@@ -82,6 +89,15 @@ export const DIM_DEFS: DimDef[] = [
   { key: 'S', label: 'Hod (S)', part: 'Pokretni sklop', ref: 'pomeraj krila od zatvorenog do otvorenog', group: 'klizanje', systems: SL },
   { key: 'R', label: 'Rezerva do prepreke (R)', part: 'Teren', ref: 'najisturenija tačka u otvorenom do prepreke', group: 'klizanje', systems: SL },
   { key: 'P', label: 'Raspoloživ bočni prostor (P)', part: 'Teren', ref: 'desna ivica otvora do prepreke na strani otvaranja', group: 'teren', systems: SL },
+  { key: 'Pz', label: 'Raspoloživa dubina u dvorištu (Pz)', part: 'Teren', ref: 'od ravni krila do prepreke u dvorištu, na strani otvaranja', group: 'teren', systems: RAD },
+  // radijus: platna i šina
+  { key: 'nP', label: 'Broj platana', part: 'Platna', ref: 'sva platna su iste širine; svako ima svoja 2 točkića', group: 'platna', systems: RAD, unit: 'kom', min: 2 },
+  { key: 'gP', label: 'Razmak između platana', part: 'Spoj platana', ref: 'zadnja ivica jednog do prednje ivice sledećeg platna (šarke)', group: 'platna', systems: RAD },
+  { key: 'Wp', label: 'Širina platna', part: 'Platno', ref: 'spoljna mera rama jednog platna', group: 'platna', systems: RAD, min: 1 },
+  { key: 'hJ', label: 'Šarki po spoju platana', part: 'Šarke', ref: 'između dva susedna platna', group: 'platna', systems: RAD, unit: 'kom', min: 1 },
+  { key: 'bend', label: 'Šina se lomi na', part: 'Šina', ref: 'prednja ivica zatvorenog krila do početka luka', group: 'platna', systems: RAD },
+  { key: 'Rr', label: 'Radijus šine', part: 'Šina', ref: 'osa šine na luku', group: 'platna', systems: RAD, min: 1 },
+  { key: 'ang', label: 'Ugao luka šine', part: 'Šina', ref: 'luk skreće ka dvorištu', group: 'platna', systems: RAD, unit: '°', min: 1 },
   { key: 't1', label: 'Kolica 1 — osa', part: 'Kolica', ref: 'od desne ivice otvora (x = W)', group: 'kolica', systems: ['cantilever'] },
   { key: 't2', label: 'Kolica 2 — osa', part: 'Kolica', ref: 'od desne ivice otvora (x = W)', group: 'kolica', systems: ['cantilever'] },
   { key: 'tD', label: 'Međuosni razmak kolica', part: 'Kolica', ref: 'osa kolica 1 do ose kolica 2', group: 'kolica', systems: ['cantilever'] },
@@ -95,7 +111,7 @@ export const DIM_DEFS: DimDef[] = [
 export const DIM_BY_KEY: Record<string, DimDef> = Object.fromEntries(DIM_DEFS.map((d) => [d.key, d]));
 
 export const GROUP_LABELS: Record<DimGroup, string> = {
-  otvor: 'Otvor', teren: 'Teren i merenje', zazori: 'Zazori', krila: 'Krila', okovi: 'Šarke, brava i krilo', klizanje: 'Klizanje i gabarit', kolica: 'Kolica, vođice, točkovi', ram: 'Ram',
+  otvor: 'Otvor', teren: 'Teren i merenje', zazori: 'Zazori', krila: 'Krila', okovi: 'Šarke, brava i krilo', klizanje: 'Klizanje i gabarit', platna: 'Platna i šina sa lukom', kolica: 'Kolica, vođice, točkovi', ram: 'Ram',
 };
 
 /* ---------- okovi i profili ---------- */
@@ -210,8 +226,10 @@ export interface GateDesign {
   notes?: string;
 }
 
-export function systemOf(g: Pick<Gate, 'gateType'> & { design?: GateDesign }): GateSystem {
+export function systemOf(g: Pick<Gate, 'gateType'> & { design?: GateDesign; sliding?: Gate['sliding'] }): GateSystem {
   if (g.gateType === 'double') return 'swing_double';
+  // radijus klizna: izvedbu određuje sama kapija (platna na šarkama, šina sa lukom), ne izbor u merama
+  if (g.gateType === 'sliding' && g.sliding?.radius && g.sliding.support === 'ground_rail') return 'radius';
   if (g.gateType === 'sliding') return g.design?.slide === 'rail' ? 'rail' : 'cantilever';
   return 'swing_single';
 }
@@ -226,9 +244,18 @@ export function gateBottomGapMm(g: Gate): number {
 /** koliko stub podrazumevano viri iznad vrha kapije (mm) */
 export const GATE_POST_EXTRA_MM = 50;
 
-export const SYSTEM_LABELS: Record<GateSystem, string> = { swing_double: 'Dvokrilna', swing_single: 'Jednokrilna / pešačka', cantilever: 'Samonoseća klizna', rail: 'Klizna po podnoj šini' };
+export const SYSTEM_LABELS: Record<GateSystem, string> = { swing_double: 'Dvokrilna', swing_single: 'Jednokrilna / pešačka', cantilever: 'Samonoseća klizna', rail: 'Klizna po podnoj šini', radius: 'Radijus klizna' };
 
-export const dimsFor = (sys: GateSystem): DimDef[] => DIM_DEFS.filter((d) => d.systems.includes(sys));
+/** nazivi kota koji su kod radijus kapije drugačiji (krilo je niz platana) */
+const RADIUS_OVERRIDE: Record<string, Partial<DimDef>> = {
+  L: { label: 'Širina krila — sva platna (L)', part: 'Platna', ref: 'prednja ivica prvog do zadnje ivice poslednjeg platna, zatvoreno' },
+  b: { label: 'Prepust kod stuba (b)', ref: 'desna ivica otvora (x = W) do zadnje ivice zatvorenog krila' },
+  S: { ref: 'pomeraj prednje ivice krila duž šine, od zatvorenog do otvorenog' },
+  R: { ref: 'najisturenija tačka platana u otvorenom do prepreke (duž ograde i u dvorištu)' },
+};
+export const dimsFor = (sys: GateSystem): DimDef[] => DIM_DEFS.filter((d) => d.systems.includes(sys)).map((d) => (sys === 'radius' && RADIUS_OVERRIDE[d.key] ? { ...d, ...RADIUS_OVERRIDE[d.key] } : d));
+/** naziv kote za izabrani sistem */
+export const dimLabel = (key: string, sys?: GateSystem): string => (sys === 'radius' && RADIUS_OVERRIDE[key]?.label) || DIM_BY_KEY[key]?.label || key;
 
 /* ---------- jednačine ---------- */
 
@@ -250,13 +277,16 @@ export const EQUATIONS: Equation[] = [
   { id: 'trolley', label: 'razmak kolica = kolica 2 − kolica 1', systems: ['cantilever'], terms: [{ key: 'tD', c: 1 }, { key: 't2', c: -1 }, { key: 't1', c: 1 }], solvable: ['tD', 't2', 't1'], defaultSolve: 'tD' },
   { id: 'railL', label: 'L = W + a + b', systems: ['rail'], terms: [{ key: 'L', c: 1 }, { key: 'W', c: -1 }, { key: 'a', c: -1 }, { key: 'b', c: -1 }], solvable: ['L', 'a', 'b'], defaultSolve: 'L' },
   { id: 'wheels', label: 'razmak točkova = točak 2 − točak 1', systems: ['rail'], terms: [{ key: 'wD', c: 1 }, { key: 'w2', c: -1 }, { key: 'w1', c: 1 }], solvable: ['wD', 'w2', 'w1'], defaultSolve: 'wD' },
+  { id: 'radL', label: 'L = W + a + b', systems: ['radius'], terms: [{ key: 'L', c: 1 }, { key: 'W', c: -1 }, { key: 'a', c: -1 }, { key: 'b', c: -1 }], solvable: ['L', 'a', 'b'], defaultSolve: 'L' },
+  // nije linearna po broju platana: rešava se posebno (širina platna ili ukupna širina), vidi resolveGate
+  { id: 'radP', label: 'L = n × platno + (n − 1) × razmak', systems: ['radius'], terms: [{ key: 'L', c: 1 }, { key: 'Wp', c: -1 }, { key: 'gP', c: -1 }], solvable: ['Wp'], defaultSolve: 'Wp' },
 ];
 
 export const equationsFor = (sys: GateSystem): Equation[] => EQUATIONS.filter((e) => e.systems.includes(sys));
 
 export function emptyDesign(sys: GateSystem): GateDesign {
   return {
-    slide: sys === 'rail' ? 'rail' : sys === 'cantilever' ? 'cantilever' : undefined,
+    slide: sys === 'rail' || sys === 'radius' ? 'rail' : sys === 'cantilever' ? 'cantilever' : undefined,
     viewFrom: 'ulica',
     dims: {},
     solve: Object.fromEntries(EQUATIONS.map((e) => [e.id, e.defaultSolve])),
@@ -279,7 +309,9 @@ export interface GateResult {
   equations: EquationState[];
   issues: Issue[];
   /** izvedene mere (samo za prikaz) */
-  derived: { Smin?: number | null; Pmin?: number | null; d?: number | null; shortfall?: number | null; railLen?: number | null; leafFrameW?: number | null; spread?: number | null };
+  derived: { Smin?: number | null; Pmin?: number | null; d?: number | null; shortfall?: number | null; railLen?: number | null; leafFrameW?: number | null; spread?: number | null;
+    /** radijus: dubina u dvorištu koju traži otvorena kapija (najdalja tačka platana + R), nedostatak dubine, delovi šine, točkići na platnu */
+    Zmin?: number | null; zShortfall?: number | null; railStraight?: number | null; railArc?: number | null; railTail?: number | null; wheelChord?: number | null; sagitta?: number | null };
   /** krila: širina i početak (x od leve ivice otvora, zatvoreno) */
   leaves: { label: string; x: number | null; w: number | null; hinge?: 'left' | 'right' }[];
 }
@@ -312,11 +344,40 @@ export function resolveGate(g: Gate & { design?: GateDesign }, clearWidthMm: num
   // svetli otvor i visina dolaze iz projekta
   values.W = { v: clearWidthMm, origin: 'projekat', status: d.dims.W?.status };
   if (values.H.v === null) values.H = { v: g.heightMm, origin: 'projekat', status: values.H.status };
+  // radijus: broj platana, razmak, šarke i šina su podešavanja same kapije (isti podaci kao u panelu kapije i na crtežu projekta)
+  const rad = sys === 'radius' ? g.sliding?.radius ?? null : null;
+  if (rad) {
+    const q = radiusOf(rad, clearWidthMm);
+    const proj = (k: string, x: number) => { values[k] = { v: x, origin: 'projekat', status: d.dims[k]?.status }; };
+    proj('nP', q.panels); proj('gP', q.gapMm); proj('Rr', q.radiusMm); proj('ang', q.angleDeg); proj('bend', q.bendAtMm);
+    proj('hJ', hingesPerJointOf(rad, values.H.v ?? g.heightMm));
+    // u projektu platna pokrivaju svetli otvor: dok prepust nije unet, a i b su 0
+    if (values.a.v === null) proj('a', 0);
+    if (values.b.v === null) proj('b', 0);
+  }
 
   const v = (k: string): number | null => values[k]?.v ?? null;
   const equations: EquationState[] = [];
   for (const eq of equationsFor(sys)) {
     const solve = eq.id in d.solve ? d.solve[eq.id] : eq.defaultSolve;
+    if (eq.id === 'radP') {
+      // L = n × platno + (n − 1) × razmak: aplikacija računa širinu platna, ili radnik zadaje sve i vidi odstupanje
+      const n = v('nP') !== null ? Math.round(v('nP')!) : null; const gp = v('gP'); const Lr = v('L');
+      if (solve === 'Wp') {
+        const shadow = values.Wp.origin === 'kota' ? null : values.Wp.v;
+        values.Wp = { v: null, origin: 'proracun', status: values.Wp.status, shadow };
+        const missing = ['L', 'nP', 'gP'].filter((k) => v(k) === null);
+        if (!missing.length && n! > 0) values.Wp.v = (Lr! - (n! - 1) * gp!) / n!;
+        equations.push({ id: eq.id, label: eq.label, solve: 'Wp', residual: null, missing });
+      } else {
+        const missing = ['L', 'nP', 'gP', 'Wp'].filter((k) => v(k) === null);
+        const sum = missing.length ? null : n! * v('Wp')! + (n! - 1) * gp!;
+        const residual = sum === null ? null : Lr! - sum;
+        equations.push({ id: eq.id, label: eq.label, solve: null, residual, missing });
+        if (residual !== null && Math.abs(residual) > 0.05) issues.push({ level: 'error', eq: eq.id, msg: `Kote se ne slažu (${eq.label}): širina krila L je ${fmt(Lr)}, a ${n} platna × ${fmt(v('Wp'))} + ${n! - 1} × razmak ${fmt(gp)} = ${fmt(sum)} — razlika ${fmt(Math.abs(residual))}. Izaberite da aplikacija računa širinu platna.` });
+      }
+      continue;
+    }
     if (solve === 'equal') {
       // dvokrilna, jednaka krila: WL = WR = (W − gL − gC − gR) / 2
       const rest = ['gL', 'gC', 'gR'];
@@ -375,6 +436,38 @@ export function resolveGate(g: Gate & { design?: GateDesign }, clearWidthMm: num
     const hingeLeft = g.opening === 'left';
     const gH = v('gH'); const Wk = v('Wk'); const gZ = v('gZ');
     leaves.push({ label: 'Krilo', x: hingeLeft ? gH : W !== null && gH !== null && Wk !== null ? W - gH - Wk : gZ, w: Wk, hinge: hingeLeft ? 'left' : 'right' });
+  } else if (sys === 'radius') {
+    const a = v('a'); const e = v('e'); const R = v('R'); const Lr = v('L');
+    derived.Smin = W !== null && a !== null && e !== null ? W + a + e : null;
+    // hod: najmanji potreban (W + a + e), a dok odstojanje e nije uneto — hod kapije iz projekta
+    if (values.S.v === null) {
+      if (derived.Smin !== null) values.S = { v: derived.Smin, origin: 'proracun', status: values.S.status };
+      else if (g.sliding) values.S = { v: travelOf(g.sliding, clearWidthMm), origin: 'projekat', status: values.S.status };
+    }
+    const s = v('S');
+    derived.d = s !== null && W !== null && a !== null ? s - W - a : null;
+    derived.leafFrameW = Lr;
+    const n = v('nP') !== null ? Math.round(v('nP')!) : null; const gp = v('gP'); const Wp = v('Wp');
+    if (n !== null) for (let i = 0; i < n; i++) leaves.push({ label: `Platno ${i + 1}`, x: a !== null && Wp !== null && gp !== null ? -a + i * (Wp + gp) : null, w: Wp });
+    const Rr = v('Rr'); const ang = v('ang'); const bend = v('bend');
+    if (Lr !== null && Lr > 0 && n !== null && gp !== null && Rr !== null && ang !== null && bend !== null && s !== null && a !== null && W !== null) {
+      const r: RadiusSpec = { panels: n, radiusMm: Rr, angleDeg: ang, gapMm: gp, bendAtMm: bend };
+      const q = radiusOf(r, Lr);
+      const pw = (Lr - (q.panels - 1) * q.gapMm) / q.panels;
+      const ins = wheelInset(pw);
+      const rl = railLayout(r, Lr, ins - RAIL_END_MARGIN, s);
+      const fp = openFootprint(r, Lr, rl, s);
+      derived.railLen = rl.total; derived.railStraight = rl.straight; derived.railArc = rl.arc; derived.railTail = rl.tail;
+      derived.wheelChord = pw - 2 * ins;
+      derived.sagitta = sagitta(q.radiusMm, pw - 2 * ins);
+      // bočni prostor: koliko otvorena platna izlaze iza desne ivice otvora (duž ograde); dubina: koliko ulaze u dvorište
+      const over = Math.max(0, fp.maxX - a - W);
+      derived.Pmin = R !== null ? over + R : null;
+      derived.Zmin = R !== null ? fp.maxZ + R : null;
+      const P = v('P'); const Pz = v('Pz');
+      derived.shortfall = derived.Pmin !== null && P !== null ? Math.max(0, derived.Pmin - P) : null;
+      derived.zShortfall = derived.Zmin !== null && Pz !== null ? Math.max(0, derived.Zmin - Pz) : null;
+    }
   } else {
     const a = v('a'); const e = v('e'); const S = v('S'); const R = v('R'); const b = v('b');
     const T = sys === 'cantilever' ? v('T') : 0;
@@ -459,6 +552,21 @@ function checkGate(g: Gate, d: GateDesign, sys: GateSystem, values: Record<strin
     else if (v('P') === null) issues.push({ level: 'warn', key: 'P', msg: 'Raspoloživ bočni prostor na strani otvaranja nije unet.' });
     const S = v('S');
     if (S !== null && der.Smin !== null && der.Smin !== undefined && S < der.Smin - 0.05) issues.push({ level: 'error', key: 'S', msg: `Hod ${fmt(S)} ne oslobađa ceo otvor: potrebno najmanje ${fmt(der.Smin)} (W + a + e).` });
+    if (sys === 'radius') {
+      if (der.zShortfall !== null && der.zShortfall !== undefined && der.zShortfall > 0.05) issues.push({ level: 'error', key: 'Pz', msg: `Otvorena platna ulaze ${fmt(der.Zmin)} u dvorište (sa rezervom R), a raspoloživo je ${fmt(v('Pz'))}: nedostaje ${fmt(der.zShortfall)}. Smanjite ugao luka ili radijus, ili hod.` });
+      else if (der.zShortfall === 0) issues.push({ level: 'info', key: 'Pz', msg: `Dubina u dvorištu je dovoljna (potrebno ${fmt(der.Zmin)}, raspoloživo ${fmt(v('Pz'))}).` });
+      else if (v('Pz') === null) issues.push({ level: 'warn', key: 'Pz', msg: 'Raspoloživa dubina u dvorištu (gde platna skreću na luk) nije uneta.' });
+      const Lr = v('L'); const Wp = v('Wp'); const bend = v('bend');
+      if (Lr !== null && Wp !== null && bend !== null) {
+        const lastWheel = Lr - wheelInset(Wp);
+        if (bend < lastWheel - 0.5) issues.push({ level: 'error', key: 'bend', msg: `Šina se lomi na ${fmt(bend)} od prednje ivice krila, a zadnji točkić zatvorene kapije je na ${fmt(lastWheel)}: zatvorena kapija mora da stoji na pravom delu šine. Pomerite lom na najmanje ${fmt(Math.ceil(lastWheel + 50))}.` });
+      }
+      const ch = der.wheelChord; const Rr = v('Rr');
+      if (ch !== null && ch !== undefined && Rr !== null) {
+        if (ch >= 2 * Rr) issues.push({ level: 'error', key: 'Rr', msg: `Razmak točkića na platnu (${fmt(ch)}) je veći od prečnika luka (${fmt(2 * Rr)}): platno ne može da pređe luk. Povećajte radijus ili broj platana.` });
+        else if ((der.sagitta ?? 0) > 120) issues.push({ level: 'warn', key: 'Rr', msg: `Na luku sredina platna odstupa od šine ${fmt(der.sagitta)}: povećajte radijus ili broj platana.` });
+      }
+    }
     if (sys === 'cantilever') {
       const b = v('b'); const T = v('T'); const a = v('a');
       for (const k of ['t1', 't2'] as const) {
@@ -473,7 +581,7 @@ function checkGate(g: Gate, d: GateDesign, sys: GateSystem, values: Record<strin
   }
 }
 
-const SL_SYS = (s: GateSystem) => s === 'cantilever' || s === 'rail';
+const SL_SYS = (s: GateSystem) => s === 'cantilever' || s === 'rail' || s === 'radius';
 
 /* ---------- izmene ---------- */
 
@@ -541,6 +649,7 @@ export const EXAMPLE_DIMS: Record<GateSystem, Record<string, number>> = {
   swing_single: { gH: 25, gZ: 10 },
   cantilever: { a: 50, b: 50, T: 1400, e: 0, R: 100 },
   rail: { a: 50, b: 50, e: 0, R: 100, railEnd: 100 },
+  radius: { e: 0, R: 100 },
 };
 
 export function applyExample(d: GateDesign, sys: GateSystem): GateDesign {
@@ -554,8 +663,12 @@ export function applyExample(d: GateDesign, sys: GateSystem): GateDesign {
 export interface RequiredHw { role: HwRole; qty: number }
 
 /** okovi koje kapija ovog sistema mora da ima; radnik ih sam upisuje, a dok ne upiše, u sastavnici piše „nepoznata oznaka“ */
-export function requiredHardware(g: Pick<Gate, 'automation'>, sys: GateSystem, hinges: { left: number; right: number } = { left: 2, right: 2 }): RequiredHw[] {
-  const base: RequiredHw[] = sys === 'swing_double'
+export function requiredHardware(g: Pick<Gate, 'automation'> & { sliding?: Gate['sliding']; heightMm?: number }, sys: GateSystem, hinges: { left: number; right: number } = { left: 2, right: 2 }): RequiredHw[] {
+  const rad = sys === 'radius' && g.sliding?.radius ? g.sliding.radius : null;
+  const nP = rad ? radiusOf(rad, 0).panels : 0;
+  const base: RequiredHw[] = rad
+    ? [{ role: 'wheel', qty: 2 * nP }, { role: 'hinge', qty: (nP - 1) * hingesPerJointOf(rad, g.heightMm ?? 0) }, { role: 'rail', qty: 1 }, { role: 'guide', qty: 1 }, { role: 'receiver', qty: 1 }, { role: 'stopper', qty: 2 }, { role: 'lock', qty: 1 }]
+    : sys === 'swing_double'
     ? [{ role: 'hinge_left', qty: hinges.left }, { role: 'hinge_right', qty: hinges.right }, { role: 'lock', qty: 1 }, { role: 'drop_bolt', qty: 1 }, { role: 'ground_stop', qty: 1 }]
     : sys === 'swing_single'
       ? [{ role: 'hinge', qty: hinges.left }, { role: 'lock', qty: 1 }, { role: 'ground_stop', qty: 1 }]
@@ -566,7 +679,7 @@ export function requiredHardware(g: Pick<Gate, 'automation'>, sys: GateSystem, h
 }
 
 /** okovi koje radnik još nije upisao (nema ni jednog sa tom ulogom i nazivom) */
-export function missingHardware(g: Pick<Gate, 'automation'> & { design?: GateDesign }, sys: GateSystem, hinges?: { left: number; right: number }): RequiredHw[] {
+export function missingHardware(g: Pick<Gate, 'automation'> & { design?: GateDesign; sliding?: Gate['sliding']; heightMm?: number }, sys: GateSystem, hinges?: { left: number; right: number }): RequiredHw[] {
   const have = new Set((g.design?.hardware ?? []).filter((h) => h.name.trim()).map((h) => h.role));
   return requiredHardware(g, sys, hinges).filter((r) => !have.has(r.role));
 }

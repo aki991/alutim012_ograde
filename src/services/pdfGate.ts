@@ -51,7 +51,11 @@ export async function buildGatePdfBlob(project: Project, itemId: string, _materi
           body: [
             ['Kota', 'Vrednost', 'Poreklo', 'Status', 'Referenca'].map((t) => cell(t, { bold: true })),
             ...dimsFor(sys).map((def) => { const r = res.values[def.key]; return [cell(def.label), cell(r.v === null ? 'nedostaje' : fmt(r.v, def.unit ?? 'mm'), { color: r.v === null ? '#b42318' : INK }), cell(ORIGIN_LABELS[r.origin]), cell(STATUS_LABELS[r.status ?? 'radna']), cell(`${def.part}${def.ref ? ` · ${def.ref}` : ''}`, { color: MUTED })]; }),
-            ...(sys === 'cantilever' || sys === 'rail' ? [[cell('Smin / Pmin / nedostaje prostora'), cell(`${fmt(res.derived.Smin)} / ${fmt(res.derived.Pmin)} / ${fmt(res.derived.shortfall)}`, { colSpan: 4 }), '', '', '']] : []),
+            ...(sys === 'cantilever' || sys === 'rail' || sys === 'radius' ? [[cell('Smin / Pmin / nedostaje prostora'), cell(`${fmt(res.derived.Smin)} / ${fmt(res.derived.Pmin)} / ${fmt(res.derived.shortfall)}`, { colSpan: 4 }), '', '', '']] : []),
+            ...(sys === 'radius' ? [
+              [cell('Dubina u dvorištu Zmin / nedostaje'), cell(`${fmt(res.derived.Zmin)} / ${fmt(res.derived.zShortfall)}`, { colSpan: 4 }), '', '', ''],
+              [cell('Šina: pravi deo + luk + produžetak = ukupno'), cell(`${fmt(res.derived.railStraight, '')} + ${fmt(res.derived.railArc, '')} + ${fmt(res.derived.railTail, '')} = ${fmt(res.derived.railLen)}`, { colSpan: 4 }), '', '', ''],
+            ] : []),
             ...d.extra.filter((x) => x.inExport).map((x) => [cell(x.name || 'Dodatna kota'), cell(x.valueMm === null ? 'nedostaje' : fmt(x.valueMm)), cell(x.link ? `zadaje: ${DIM_BY_KEY[x.link]?.label ?? x.link}` : 'dodatna kota'), cell(''), cell(`${x.part}${x.ref ? ` · ${x.ref}` : ''}`, { color: MUTED })]),
           ],
         },

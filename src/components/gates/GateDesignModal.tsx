@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronRight, FileDown, FlipHorizontal2, Info, Plus, Tra
 import { useMemo, useState, type ReactNode } from 'react';
 import { NumInput } from '../forms/NumInput';
 import {
-  applyExample, DIM_BY_KEY, dimsFor, emptyDesign, equationsFor, fmt, GROUP_LABELS, HW_ROLE_LABELS,
+  applyExample, dimLabel, dimsFor, emptyDesign, RADIUS_SPEC_KEYS, equationsFor, fmt, GROUP_LABELS, HW_ROLE_LABELS,
   gateBottomGapMm, GATE_POST_EXTRA_MM, mirrorDesign, missingHardware, ORIGIN_LABELS, requiredHardware, resolveGate, setDim, setSolve, SYSTEM_LABELS, systemOf,
   type DimGroup, type ExtraDim, type GateDesign, type GateHardware, type HwRole,
 } from '../../domain/gates/design';
@@ -25,6 +25,7 @@ import { SaveGateModelDialog } from './SaveGateModelDialog';
 import { PdfPreviewModal } from '../editor/PdfPreviewModal';
 import { Modal } from '../ui/Modal';
 import { GateSketch } from './GateSketch';
+import { RADIUS_LIMITS, type RadiusSpec } from '../../domain/gates/radiusGate';
 
 type Tab = 'mere' | 'delovi' | 'izrada' | 'stubovi';
 const TABS: { id: Tab; label: string }[] = [
@@ -168,17 +169,36 @@ type Update = (fn: (d: GateDesign) => GateDesign, key?: string) => void;
 function DimsTab({ project, index, g, design, res, update, patchGate, clearWidth }: { project: Project; index: number; g: Gate; design: GateDesign; res: ReturnType<typeof resolveGate>; update: Update; patchGate: (p: Partial<Gate>) => void; clearWidth: number }) {
   const sys = res.system;
   // „Teren i merenje“ se retko koristi: zatvoreno je dok se ne otvori; kod klizne kapije tu je i raspoloživi prostor P, pa je otvoreno
-  const [terenOpen, setTerenOpen] = useState(sys === 'cantilever' || sys === 'rail');
+  const [terenOpen, setTerenOpen] = useState(sys === 'cantilever' || sys === 'rail' || sys === 'radius');
   const st = useAppStore.getState();
   const defs = dimsFor(sys);
   const groups = [...new Set(defs.map((d) => d.group))] as DimGroup[];
   const half = postHalfSum(project, index);
   const suggestions = suggestionsFor(design, sys);
   const setW = (w: number | null) => { if (w !== null && w > 0) st.setWidth(g.id, w + 2 * half, `w:${g.id}`); };
+  // radijus: broj platana, razmak, šarke i šina menjaju samu kapiju (panel kapije, crtež projekta i 3D prate iste podatke)
+  const radiusKeys: readonly string[] = sys === 'radius' ? RADIUS_SPEC_KEYS : [];
+  const setRadius = (key: string, x: number | null) => {
+    const r = g.sliding?.radius; if (!r) return;
+    const cl = (val: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, val));
+    let next: RadiusSpec | null = null;
+    if (key === 'nP' && x !== null) next = { ...r, panels: Math.round(cl(x, RADIUS_LIMITS.panels)) };
+    if (key === 'gP' && x !== null) next = { ...r, gapMm: cl(x, RADIUS_LIMITS.gapMm) };
+    if (key === 'Rr' && x !== null) next = { ...r, radiusMm: cl(x, RADIUS_LIMITS.radiusMm) };
+    if (key === 'ang' && x !== null) next = { ...r, angleDeg: cl(x, RADIUS_LIMITS.angleDeg) };
+    if (key === 'bend') next = { ...r, bendAtMm: x === null ? undefined : Math.max(0, x) };
+    if (key === 'hJ') next = { ...r, hingesPerJoint: x === null ? undefined : Math.max(1, Math.round(x)) };
+    if (next) st.patchSliding(g.id, { radius: next }, `gd:${key}`);
+  };
   return (
     <div className="space-y-3" data-testid="gd-dims">
       <div className="grid gap-2 text-[13px]">
-        {g.gateType === 'sliding' && (
+        {sys === 'radius' && (
+          <div className="flex flex-col gap-1" data-testid="gd-slide-radius">Izvedba klizne
+            <div className="rounded border border-line bg-slate-50 px-2 py-1 text-[12.5px]">Radijus — platna na šarkama, svako na svoja 2 točkića; podna šina se lomi u luk ka dvorištu</div>
+          </div>
+        )}
+        {g.gateType === 'sliding' && sys !== 'radius' && (
           <label className="flex flex-col gap-1">Izvedba klizne
             <select className="input !py-1" data-testid="gd-slide" value={design.slide ?? 'cantilever'} onChange={(e) => update((d) => ({ ...d, slide: e.target.value as GateDesign['slide'] }))}>
               <option value="cantilever">Samonoseća (kolica, rep)</option><option value="rail">Po podnoj šini</option>
@@ -220,16 +240,16 @@ function DimsTab({ project, index, g, design, res, update, patchGate, clearWidth
                 <span className="font-mono text-[12px]">{e.label}</span>
                 <label className="flex items-center gap-1">računa se:
                   <select className="input !py-0.5 !w-auto" data-testid={`gd-solve-${e.id}`} value={e.solve ?? ''} onChange={(ev) => update((d) => setSolve(d, e.id, ev.target.value || null))}>
-                    {opts.map((k) => <option key={k} value={k}>{k === 'equal' ? 'jednaka krila (WL = WR)' : DIM_BY_KEY[k].label}</option>)}
+                    {opts.map((k) => <option key={k} value={k}>{k === 'equal' ? 'jednaka krila (WL = WR)' : dimLabel(k, sys)}</option>)}
                     <option value="">ništa — sve zadajem ja</option>
                   </select></label>
               </div>
-              {e.missing.length > 0 && <div className="text-[12px] text-muted">Za proračun nedostaje: {e.missing.map((k) => DIM_BY_KEY[k]?.label ?? k).join(', ')}.</div>}
+              {e.missing.length > 0 && <div className="text-[12px] text-muted">Za proračun nedostaje: {e.missing.map((k) => dimLabel(k, sys)).join(', ')}.</div>}
               {e.solve === null && e.residual !== null && Math.abs(e.residual) > 0.05 && (
                 <div className="mt-1 rounded bg-[#fef3f2] border border-[#fecdca] p-2 text-[12.5px] text-[#b42318]" data-testid={`gd-conflict-${e.id}`}>
                   Odstupanje {fmt(Math.abs(e.residual))}. Vaši unosi su sačuvani. Koju kotu da aplikacija koriguje?
                   <div className="flex flex-wrap gap-1 mt-1">
-                    {opts.filter((k) => k !== 'equal').map((k) => <button key={k} className="btn btn-sm" data-testid={`gd-fix-${e.id}-${k}`} onClick={() => update((d) => setSolve(d, e.id, k))}>{DIM_BY_KEY[k].label}</button>)}
+                    {opts.filter((k) => k !== 'equal').map((k) => <button key={k} className="btn btn-sm" data-testid={`gd-fix-${e.id}-${k}`} onClick={() => update((d) => setSolve(d, e.id, k))}>{dimLabel(k, sys)}</button>)}
                   </div>
                 </div>
               )}
@@ -262,12 +282,13 @@ function DimsTab({ project, index, g, design, res, update, patchGate, clearWidth
                     </div>
                     <div className="flex items-center gap-1">
                       <NumInput value={r.v} testId={`gd-${def.key}`} ariaLabel={def.label} chain="gd-dims"
-                        onCommit={(v) => (def.key === 'W' ? setW(v) : def.key === 'H' && v !== null ? (update((d) => setDim(d, 'H', v)), st.patchItem(g.id, { heightMm: v }, 'h')) : update((d) => setDim(d, def.key, v), `gd:${def.key}`))} />
+                        onCommit={(v) => (radiusKeys.includes(def.key) ? setRadius(def.key, v) : def.key === 'W' ? setW(v) : def.key === 'H' && v !== null ? (update((d) => setDim(d, 'H', v)), st.patchItem(g.id, { heightMm: v }, 'h')) : update((d) => setDim(d, def.key, v), `gd:${def.key}`))} />
                       <span className="text-[11px] text-muted w-5">{def.unit ?? 'mm'}</span>
                     </div>
                     {/* poreklo mere (ručno, proračun, šablon) ostaje samo u podacima i za čitače ekrana; brisanje = obrisati sadržaj polja */}
                     <span className="sr-only" data-testid={`gd-origin-${def.key}`}>{r.v === null && !computed ? 'nije uneto' : ORIGIN_LABELS[r.origin]}</span>
                   </div>
+                  {radiusKeys.includes(def.key) && <div className="text-[11.5px] text-muted" data-testid={`gd-radius-note-${def.key}`}>Podešavanje kapije: menja i crtež projekta.{(def.key === 'bend' && g.sliding?.radius?.bendAtMm === undefined) || (def.key === 'hJ' && g.sliding?.radius?.hingesPerJoint === undefined) ? ' Polazna mera (obrišite polje da se vrati polazna).' : ''}</div>}
                   {computed && r.shadow !== null && r.shadow !== undefined && <div className="text-[11.5px] text-muted">Vaš unos {fmt(r.shadow)} je sačuvan, a kotu sada računa aplikacija.</div>}
                   {linked && <div className="text-[11.5px] text-cyan-800">Zadaje je dodatna kota „{linked.name}“.</div>}
                   {sug && sug.v !== r.v && <div className="text-[11.5px] text-amber-800 flex items-center gap-2" data-testid={`gd-suggest-${def.key}`}>Predlog {fmt(sug.v)} ({sug.from}) <button className="btn btn-sm !py-0" data-testid={`gd-accept-${def.key}`} onClick={() => update((d) => setDim(d, def.key, sug.v, 'katalog'))}>Prihvati</button></div>}
@@ -278,6 +299,21 @@ function DimsTab({ project, index, g, design, res, update, patchGate, clearWidth
           </div>
         </div>
       ))}
+      {sys === 'radius' && (
+        <div className="rounded-lg border border-line p-2.5 text-[13px] grid grid-cols-2 gap-1" data-testid="gd-derived">
+          <span>Najmanji hod Smin = W + a + e</span><b data-testid="gd-Smin">{fmt(res.derived.Smin)}</b>
+          <span>Odstojanje d = S − W − a</span><b>{fmt(res.derived.d)}</b>
+          <span>Širina platna</span><b data-testid="gd-panelW">{fmt(res.values.Wp?.v)}</b>
+          <span>Točkići na platnu (osa–osa)</span><b>{fmt(res.derived.wheelChord)}</b>
+          <span>Odstupanje platna od luka</span><b>{fmt(res.derived.sagitta)}</b>
+          <span>Šina: pravi deo + luk + produžetak</span><b data-testid="gd-railParts">{fmt(res.derived.railStraight, '')} + {fmt(res.derived.railArc, '')} + {fmt(res.derived.railTail)}</b>
+          <span>Dužina šine</span><b data-testid="gd-railLen">{fmt(res.derived.railLen)}</b>
+          <span>Potreban bočni prostor Pmin (duž ograde)</span><b data-testid="gd-Pmin">{fmt(res.derived.Pmin)}</b>
+          <span>Nedostaje prostora duž ograde</span><b data-testid="gd-shortfall" className={res.derived.shortfall ? 'text-[#b42318]' : ''}>{fmt(res.derived.shortfall)}</b>
+          <span>Potrebna dubina u dvorištu Zmin</span><b data-testid="gd-Zmin">{fmt(res.derived.Zmin)}</b>
+          <span>Nedostaje dubine u dvorištu</span><b data-testid="gd-zShortfall" className={res.derived.zShortfall ? 'text-[#b42318]' : ''}>{fmt(res.derived.zShortfall)}</b>
+        </div>
+      )}
       {Object.keys(res.derived).length > 0 && (sys === 'cantilever' || sys === 'rail') && (
         <div className="rounded-lg border border-line p-2.5 text-[13px] grid grid-cols-2 gap-1" data-testid="gd-derived">
           <span>Najmanji hod Smin = W + a + e</span><b data-testid="gd-Smin">{fmt(res.derived.Smin)}</b>
@@ -368,6 +404,7 @@ const HW_ROLES_BY_SYS: Record<string, HwRole[]> = {
   swing_single: ['hinge', 'lock', 'ground_stop', 'stopper', 'motor', 'other'],
   cantilever: ['carrier_kit', 'trolley', 'guide', 'end_roller', 'receiver', 'stopper', 'lock', 'motor', 'other'],
   rail: ['wheel', 'rail', 'guide', 'receiver', 'stopper', 'lock', 'motor', 'other'],
+  radius: ['wheel', 'hinge', 'rail', 'guide', 'receiver', 'stopper', 'lock', 'motor', 'other'],
 };
 
 function PartsTab({ g, design, update, materials, sys, clearWidth }: { clearWidth: number; g: Gate; design: GateDesign; update: Update; materials: Material[]; sys: ReturnType<typeof systemOf> }) {

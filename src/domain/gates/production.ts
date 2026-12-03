@@ -58,10 +58,11 @@ export function gateCutRows(g: Gate & { design?: GateDesign }, res: GateResult, 
       push({ key: 'Pokretni sklop|tail', assembly: 'Pokretni sklop', part: 'Kosnik repa', qty: 1, geometricMm: diag, ref: '√(T² + H²), osa — radna mera, potvrditi po crtežu spoja', ends: deg !== null ? `pod uglom ≈ ${deg}° / ${90 - deg}°` : 'pod uglom', moving: true, missing: [...(T === null ? ['T'] : []), ...(H === null ? ['H'] : [])], p: prof('tail'), fallback: 'Profil repa (nije izabran)' });
     } else {
       const rl = res.derived.railLen ?? null;
-      push({ key: 'Fiksni deo|rail', assembly: 'Fiksni deo', part: 'Podna šina', qty: 1, geometricMm: rl, ref: 'hod + razmak točkova + 2 × rezerva', ends: '90° / 90°', moving: false, missing: rl === null ? ['S', 'wD', 'railEnd'].filter((k) => v(k) === null) : [], p: d.profiles.find((p) => p.role === 'other' && /šin/i.test(p.name)), fallback: 'Podna šina' });
+      const radius = res.system === 'radius';
+      push({ key: 'Fiksni deo|rail', assembly: 'Fiksni deo', part: radius ? 'Podna šina (pravi deo + luk + produžetak)' : 'Podna šina', qty: 1, geometricMm: rl, ref: radius ? 'od rezerve ispred prvog točkića do iza zadnjeg točkića na punom hodu; luk se savija na radijus šine' : 'hod + razmak točkova + 2 × rezerva', ends: '90° / 90°', moving: false, missing: rl === null ? (radius ? ['S', 'L', 'nP', 'gP', 'Rr', 'ang', 'bend', 'a', 'W'] : ['S', 'wD', 'railEnd']).filter((k) => v(k) === null) : [], p: d.profiles.find((p) => p.role === 'other' && /šin/i.test(p.name)), fallback: 'Podna šina' });
     }
   }
-  for (const p of d.profiles.filter((x) => x.role === 'brace' || (x.role === 'other' && !(res.system === 'rail' && /šin/i.test(x.name))))) {
+  for (const p of d.profiles.filter((x) => x.role === 'brace' || (x.role === 'other' && !((res.system === 'rail' || res.system === 'radius') && /šin/i.test(x.name))))) {
     const len = typeof p.lengthMm === 'number' ? p.lengthMm : null;
     push({ key: `Dodatno|${p.id}`, assembly: 'Dodatno', part: p.role === 'brace' ? 'Ukrućenje' : p.name, qty: p.qty ?? 1, geometricMm: len, ref: 'ručno zadata dužina', ends: '—', moving: true, missing: len === null ? ['dužina dela'] : [], p, fallback: p.name });
   }
