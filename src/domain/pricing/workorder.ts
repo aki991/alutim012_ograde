@@ -1,4 +1,4 @@
-import { gateLeafPoses, gateSpecWidth } from '../geometry/gates';
+import { gateSpecWidth, leafWidthsForSpec } from '../geometry/gates';
 import { isStair, stairGroupAt, stairGroupSummary } from '../geometry/stair';
 import { computeInfill } from '../geometry/infill';
 import { computeLayout, railingWidthMm } from '../geometry/layout';
@@ -140,7 +140,7 @@ export function buildWorkOrder(project: Project, specs: ModelSpecs | undefined, 
       const li = layout.items[idx];
       // dvokrilna kapija: letvice oba krila (svako krilo ima svoju širinu); kapija: širina i visina krila (kao u krojnoj listi),
       // klizna kapija bez odstojanja od tla
-      const leafWs = it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 0).map((q) => q.widthMm) : [it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth];
+      const leafWs = (it.kind === 'gate' ? leafWidthsForSpec(it, li.clearStart, li.clearEnd) : undefined) ?? [it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth];
       const leafH = it.kind === 'gate' ? leafHeightOf(it) : it.heightMm;
       const bars = leafWs.reduce((n, w) => n + computeInfill(modelId, w, leafH, it.params.frameMm, it.params.barSizeMm, it.params.gapMm, it.params.barCount).bars.filter((b) => b.tone === 'main').length, 0);
       const slatCount = isCustomModel(modelId) ? leafWs.reduce((n, w) => n + customSlatCount(modelId, w, it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, it.params.slats), 0) : 0;
@@ -164,6 +164,14 @@ export function buildWorkOrder(project: Project, specs: ModelSpecs | undefined, 
           ...(r.spec.support === 'cantilever'
             ? [{ label: 'Rep', value: `${Math.round(r.at('carrierLength') - r.W)} mm` }, { label: 'C-profil', value: `${Math.round(r.at('carrierLength'))} mm` }]
             : [{ label: 'Šina', value: `${Math.round(r.at('railLength'))} mm` }]),
+          ...(r.radiusRail && r.radiusPanels && r.spec.radius
+            ? [
+                { label: 'Platna', value: `${r.radiusPanels.starts.length} × ${Math.round(r.radiusPanels.width)} mm` },
+                { label: 'Šarke', value: `${Math.max(0, r.radiusPanels.starts.length - 1) * r.radiusPanels.hinges} kom (${r.radiusPanels.hinges} po spoju)` },
+                { label: 'Lom šine', value: `${Math.round(r.radiusRail.bend)} mm od prednje ivice` },
+                { label: 'Luk šine', value: `R ${Math.round(r.radiusRail.R)} mm, ${Math.round((r.radiusRail.theta * 180) / Math.PI)}°` },
+              ]
+            : []),
           { label: 'Hod', value: `${Math.round(r.spec.travel)} mm` },
         );
         facts.push({ label: 'Klizanje', value: SLIDE[it.opening] }, { label: 'Pogon', value: r.spec.actuation === 'manual' ? 'Ručni' : 'Motorni' });

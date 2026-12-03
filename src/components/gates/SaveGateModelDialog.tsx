@@ -1,3 +1,5 @@
+import { resizeWithFrame } from '../../domain/models/frame';
+import { panelWidthOf } from '../../domain/gates/radiusGate';
 import { leafHeightOf } from '../../domain/gates/slidingLayout';
 import { useState } from 'react';
 import { Modal } from '../ui/Modal';
@@ -39,7 +41,12 @@ export function SaveGateModelDialog({ gate, clearWidthMm, defaultName, posts, on
     const id = uid('cm');
     const src = customModelOf(gate.infillModelId) ?? builtinToCustom(gate.infillModelId as FenceModelId, st.materials, id, clearWidthMm, leafHeightOf(gate));
     const copy = JSON.parse(JSON.stringify(src)) as CustomModel;
-    const next: CustomModel = { ...copy, id, name: name.trim(), kind: 'gate', replaces: undefined, heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, 1, posts), updatedAt: now };
+    let next: CustomModel = { ...copy, id, name: name.trim(), kind: 'gate', replaces: undefined, heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, 1, posts), updatedAt: now };
+    // radijus klizna kapija: crtež modela je jedno platno (širina platna), širina kapije ostaje ukupna (clearWidthMm)
+    if (gate.sliding?.radius && gate.sliding.support === 'ground_rail') {
+      const r = resizeWithFrame(next, Math.round(panelWidthOf(gate.sliding.radius, clearWidthMm) * 10) / 10, next.heightMm, st.materials);
+      if (!('error' in r)) next = { ...r, gate: next.gate };
+    }
     st.updateSettings({ customModels: [...list, next] });
     onSaved(id, next.name, 1);
   };

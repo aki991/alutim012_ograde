@@ -2,7 +2,7 @@ import { hasAngledEnds } from './cutEnds';
 import { withCornerConnections } from '../geometry/runJoints';
 import { isRl10Item } from './rl10Spec';
 import { itemSlope } from '../geometry/stair';
-import { gateLeafPoses, gateSpecWidth } from '../geometry/gates';
+import { gateSpecWidth, leafWidthsForSpec } from '../geometry/gates';
 import { computeInfill } from '../geometry/infill';
 import { computeLayout } from '../geometry/layout';
 import { FENCE_MODELS, GATE_LABELS } from '../models/catalog';
@@ -77,7 +77,7 @@ export function buildCutList(project: Project, specs?: ModelSpecs, materials?: M
     }
     const slope = itemSlope(li);
     const stairNote = slope.factor > 1 ? `stepenište: krajevi pod uglom ${Math.round(slope.deg)}°` : '';
-    const specCtx: SpecContext = ({ modelId, slopeFactor: slope.factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
+    const specCtx: SpecContext = ({ modelId, slopeFactor: slope.factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' ? leafWidthsForSpec(it, li.clearStart, li.clearEnd) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
     const geo = computeInfill(modelId, it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, it.params.frameMm, it.params.barSizeMm, it.params.gapMm, it.params.barCount);
     if (geo.glass) {
       rows.push({ element: name, index: li.index, glass: true, part: 'Staklo', profile: FENCE_MODELS[modelId].parts.main, lengthMm: Math.round(geo.glass.w), qty: 1, note: slope.factor > 1 ? `paralelogram: ${Math.round(geo.glass.w)} mm horizontalno × ${Math.round(geo.glass.h)} mm vertikalno, nagib ${Math.round(slope.deg)}°` : `${Math.round(geo.glass.w)} × ${Math.round(geo.glass.h)} mm` });

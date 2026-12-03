@@ -14,7 +14,7 @@ import { LIMITS } from '../../domain/validation/limits';
 import { postDimsOf } from '../../domain/gates/gateModels';
 import { evaluateItemParts, type SpecContext } from '../../domain/models/spec';
 import { designHingeCount, followsHingeCount, gateHingeQty, hardwareQty } from '../../domain/gates/hingeRule';
-import { gateLeafPoses, gateSpecWidth } from '../../domain/geometry/gates';
+import { gateSpecWidth, leafWidthsForSpec } from '../../domain/geometry/gates';
 import { gateBomLines } from '../../domain/pricing/calc';
 import type { Gate, Material, Project } from '../../domain/models/types';
 import { useAppStore } from '../../store/useAppStore';
@@ -450,7 +450,7 @@ function ProductionTab({ project, index, g, materials, clearStart, clearEnd }: {
   const layout = computeLayout(project);
   const li = layout.items[index];
   const infill = useMemo(() => {
-    const specCtx: SpecContext = ({ modelId: g.infillModelId, slopeFactor: 1, widthMm: gateSpecWidth(g, li.clearWidth), heightMm: leafHeightOf(g), axisMm: li.axisEnd - li.axisStart, params: g.params, doubleGate: g.gateType === 'double', gate: true, leafWidthsMm: g.gateType === 'double' ? gateLeafPoses(g, clearStart, clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: designHingeCount(g, li.clearWidth) ?? undefined });
+    const specCtx: SpecContext = ({ modelId: g.infillModelId, slopeFactor: 1, widthMm: gateSpecWidth(g, li.clearWidth), heightMm: leafHeightOf(g), axisMm: li.axisEnd - li.axisStart, params: g.params, doubleGate: g.gateType === 'double', gate: true, leafWidthsMm: leafWidthsForSpec(g, clearStart, clearEnd), hingesPerLeaf: designHingeCount(g, li.clearWidth) ?? undefined });
     // isti materijal u više delova specifikacije sabira se u jedan red; redovi bez količine se ne prikazuju
     const acc = new Map<string, { name: string; qty: number; unit: string; kgPerM?: number; meters: number }>();
     // isto kao obračun i krojna lista: sa ojačanjem se delovi računaju sa crteža (bočni U profili presečeni na cevi)

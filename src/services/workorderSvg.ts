@@ -1,4 +1,5 @@
 import { gateLeafPoses } from '../domain/geometry/gates';
+import { panelStarts, panelWidthOf } from '../domain/gates/radiusGate';
 import { computeInfill } from '../domain/geometry/infill';
 import { computeLayout, isSpacer, railingWidthMm } from '../domain/geometry/layout';
 import type { Project } from '../domain/models/types';
@@ -158,7 +159,10 @@ export function schemaSvg(project: Project, keyOfItem: (index: number) => string
       // dvokrilna kapija: svako krilo se crta na svom mestu sa svojom širinom
       const leaves = it.kind === 'gate' && it.gateType === 'double'
         ? gateLeafPoses(it, li.clearStart, li.clearEnd, 0).map((q) => ({ off: (q.extendDir > 0 ? q.pivotX : q.pivotX - q.widthMm) - li.clearStart, w: q.widthMm }))
-        : [{ off: 0, w: li.clearWidth }];
+        : it.kind === 'gate' && it.sliding?.radius && it.sliding.support === 'ground_rail'
+          // radijus klizna kapija: svako platno na svom mestu (platna i razmaci za šarke)
+          ? panelStarts(it.sliding.radius, li.clearWidth).map((off) => ({ off, w: panelWidthOf(it.sliding!.radius!, li.clearWidth) }))
+          : [{ off: 0, w: li.clearWidth }];
       for (const lf of leaves) for (const r of customPartsFor(modelId, lf.w, mh - lift, '#000000', it.params.slats)) {
         const p = r.part;
         if (r.shape.type === 'piece') continue;

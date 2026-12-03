@@ -14,6 +14,7 @@ import type { Material } from '../../domain/models/types';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import { NumInput } from '../forms/NumInput';
+import { hingesPerJointOf, panelWidthOf, radiusOf, RADIUS_LIMITS, type RadiusSpec } from '../../domain/gates/radiusGate';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('sr-RS')} mm`;
 const LEVEL_TONE: Record<CheckLevel, string> = { ok: 'text-emerald-700', warn: 'text-amber-800', error: 'text-[#b42318]', pending: 'text-slate-600' };
@@ -85,7 +86,7 @@ export function SlidingForm({ nameSlot, spec, W, H, opening, onSpec, onWidth, on
   );
 
   // krilo iz modela: ram, U-profili i prečke se podešavaju u modelu (izbor modela ili crtanje), ovde samo klizni okov
-  const parts = partsFor(spec.support, spec.actuation).filter((p) => !(p.leaf && spec.drawnLeaf));
+  const parts = partsFor(spec.support, spec.actuation, !!spec.radius).filter((p) => !(p.leaf && spec.drawnLeaf));
   const groups: PartGroup[] = ['ram', 'oslonac', 'vodjenje', 'pogon'];
 
   const partCard = (p: PartDef) => {
@@ -120,9 +121,13 @@ export function SlidingForm({ nameSlot, spec, W, H, opening, onSpec, onWidth, on
           <input className="input !py-1" data-testid="sl-name" value={spec.name} onChange={(e) => onSpec({ name: e.target.value }, 'name')} />
         </label>
       )}
-      <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
-        <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
-      </div>
+      {spec.radius ? (
+        <div className="text-[13px]" data-testid="sl-support-radius">Oslonac: <b>na donjoj šini koja se lomi u luk</b></div>
+      ) : (
+        <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
+          <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
+        </div>
+      )}
       <div className="grid gap-1 text-[13px]"><span>Pogon</span>
         <Seg<SlidingActuation> testId="sl-actuation" value={spec.actuation} options={[['manual', 'Ručna'], ['motor', 'Motorna']]} onChange={(v) => onSpec({ actuation: v })} />
       </div>
@@ -139,6 +144,8 @@ export function SlidingForm({ nameSlot, spec, W, H, opening, onSpec, onWidth, on
         {mainRow('Slobodan prostor na strani otvaranja', 'sideSpace', spec.sideSpace, (v) => onSpec({ sideSpace: v }, 'side'), { allowEmpty: true, hint: 'od kraja prolaza do prepreke' })}
         {mainRow('Rezerva za provere', 'reserve', spec.reserve, (v) => onSpec({ reserve: v ?? 0 }), { hint: 'točkići na šini, kolica u C-profilu, zupčanik na letvi' })}
       </div>
+
+      {spec.radius && spec.support === 'ground_rail' && <RadiusFields radius={spec.radius} W={W} leafH={fh} issues={fieldNote} onChange={(r, key) => onSpec({ radius: r }, key)} />}
 
       <div className="rounded-lg border border-line p-2" data-testid="sl-travel-test">
         <div className="flex items-center justify-between text-[13px]"><b>Proba hoda</b><span className="tabular-nums" data-testid="sl-pct">{pct} % · {fmt((res.spec.travel * pct) / 100)}</span></div>
@@ -356,7 +363,7 @@ function MaterialRow({ item, spec, materials, onSpec }: { item: SlidingBomItem; 
 
 /** Postavlja ili skida deo okova sa kapije (spisak postavljenih delova se pravi od trenutnog stanja kad ga još nema). */
 export function withPartOn(spec: SlidingSpec, key: string, placed: boolean): Partial<SlidingSpec> {
-  const base = spec.enabled ?? Object.fromEntries(partsFor(spec.support, spec.actuation).filter((p) => !p.leaf).map((p) => [p.key, isPartOn(spec, p.key)]));
+  const base = spec.enabled ?? Object.fromEntries(partsFor(spec.support, spec.actuation, !!spec.radius).filter((p) => !p.leaf).map((p) => [p.key, isPartOn(spec, p.key)]));
   return { enabled: { ...base, [key]: placed } };
 }
 
@@ -564,6 +571,33 @@ function TailEditor({ spec, res, onSpec, slideId }: { spec: SlidingSpec; res: Sl
           {KIND_OPTS.map((k) => <button key={k} className="btn btn-sm" data-testid={`sl-brace-add-${k}`} onClick={() => add(k)}><Plus size={13} />{BRACE_LABELS[k]} ojačanje</button>)}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Podešavanja radijus klizne kapije: broj platana, šarke, radijus, mesto loma i ugao luka šine. */
+export function RadiusFields({ radius, W, leafH, issues, onChange }: { radius: RadiusSpec; W: number; leafH: number; issues: (field: string) => React.ReactNode; onChange: (r: RadiusSpec, key?: string) => void }) {
+  const q = radiusOf(radius, W);
+  const row = (label: string, field: string, value: number | null, unit: string, onCommit: (v: number | null) => void, hint?: string, allowEmpty = false) => (
+    <div className="py-1" key={field}>
+      <div className="grid grid-cols-[minmax(0,1fr)_110px_24px] gap-2 items-center">
+        <span className="text-[13px] leading-tight">{label}{hint && <span className="block text-[11px] text-muted">{hint}</span>}</span>
+        <NumInput value={value} testId={`sl-radius-${field}`} ariaLabel={label} placeholder={allowEmpty ? 'auto' : '—'} onCommit={(v) => { if (v === null && !allowEmpty) return; onCommit(v === null ? null : Math.round(v * 10) / 10); }} />
+        <span className="text-[11px] text-muted">{unit}</span>
+      </div>
+      {issues(`radius.${field}`)}
+    </div>
+  );
+  const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
+  return (
+    <div className="pt-1" data-testid="sl-radius">
+      <div className="text-[12px] font-bold uppercase text-muted">Radijus kapija</div>
+      {row('Broj platana', 'panels', q.panels, 'kom', (v) => v !== null && onChange({ ...radius, panels: Math.round(clamp(v, RADIUS_LIMITS.panels)) }, 'r-panels'), `širina platna ${Math.round(panelWidthOf(radius, W))} mm; svako platno ima svoja 2 točkića`)}
+      {row('Razmak između platana (šarke)', 'gapMm', q.gapMm, 'mm', (v) => v !== null && onChange({ ...radius, gapMm: clamp(v, RADIUS_LIMITS.gapMm) }, 'r-gap'))}
+      {row('Šarki po spoju platana', 'hinges', radius.hingesPerJoint ?? null, 'kom', (v) => onChange({ ...radius, hingesPerJoint: v === null ? undefined : Math.max(1, Math.round(v)) }, 'r-hinges'), radius.hingesPerJoint ? 'zadato ručno; obrišite polje za pravilo po visini' : `po visini platna: ${hingesPerJointOf(radius, leafH)}`, true)}
+      {row('Radijus šine', 'radiusMm', q.radiusMm, 'mm', (v) => v !== null && onChange({ ...radius, radiusMm: clamp(v, RADIUS_LIMITS.radiusMm) }, 'r-radius'), 'osa šine')}
+      {row('Šina se lomi na', 'bend', radius.bendAtMm ?? null, 'mm', (v) => onChange({ ...radius, bendAtMm: v === null ? undefined : Math.max(0, v) }, 'r-bend'), radius.bendAtMm !== undefined ? 'od prednje ivice zatvorene kapije; obrišite polje za polaznu meru' : `od prednje ivice zatvorene kapije; polazno ${Math.round(q.bendAtMm)} mm (150 mm iza kraja krila)`, true)}
+      {row('Ugao luka šine', 'angleDeg', q.angleDeg, '°', (v) => v !== null && onChange({ ...radius, angleDeg: clamp(v, RADIUS_LIMITS.angleDeg) }, 'r-angle'), 'šina skreće ka dvorištu')}
     </div>
   );
 }

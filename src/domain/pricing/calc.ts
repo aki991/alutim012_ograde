@@ -3,7 +3,7 @@ import { withCornerConnections } from '../geometry/runJoints';
 import { postMaterialLine } from '../models/postTemplates';
 import { buildRl10Sheet, isRl10Item } from './rl10Spec';
 import { itemSlope } from '../geometry/stair';
-import { gateLeafPoses, gateSpecWidth } from '../geometry/gates';
+import { gateSpecWidth, leafWidthsForSpec } from '../geometry/gates';
 import { computeLayout, type LaidOutItem } from '../geometry/layout';
 import type { FenceModelId, FenceSection, Gate, Material, PricingSettings, Project } from '../models/types';
 import { CALC_RULES } from './rules';
@@ -167,7 +167,7 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
     // krilo iz modela (nacrtano ili model ograde) ide po specifikaciji modela, kao kod ostalih kapija; klizni okov iz sklopa
     if (it.kind === 'gate' && it.sliding) { for (const l of slidingBomLines(it, li.clearWidth, materials)) add(l.group, l.materialId, l.qty, l.label, l.unit); if (!it.sliding.drawnLeaf) continue; }
     // elementi specifikacije modela (podrazumevani ili izmenjeni): količine i dužine po formulama
-    const specCtx: SpecContext = ({ modelId, slopeFactor: itemSlope(li).factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
+    const specCtx: SpecContext = ({ modelId, slopeFactor: itemSlope(li).factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' ? leafWidthsForSpec(it, li.clearStart, li.clearEnd) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
     for (const ev of evaluateItemParts(modelId, specs, specCtx)) add(ev.part.group, ev.part.materialId, ev.materialQty,
       ev.part.materialId.startsWith('missing_joint_') ? ev.part.name : undefined);
 

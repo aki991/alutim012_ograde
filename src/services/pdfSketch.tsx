@@ -102,6 +102,8 @@ export function elementModel(project: Project, idx: number, materials: Material[
       if (!it.sliding.drawnLeaf) return null;
       const res = resolveSliding(it.sliding, li.clearWidth, slidingH(it));
       w = Math.round(res.W); h = Math.round(res.frameHeight);
+      // radijus klizna kapija: sklopni crtež je jedno platno (sva platna su ista)
+      if (res.radiusPanels) w = Math.round(res.radiusPanels.width);
     }
     const src = customModelOf(it.infillModelId);
     const model = src ? scaledWithReinforce(src, w, h, it.params.slats) : builtinToCustom(it.infillModelId as FenceModelId, materials, `skg_${idx}`, w, h, { miterFrame: true });

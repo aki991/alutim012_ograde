@@ -125,9 +125,11 @@ export function leafKeyOf(modelId: string, list: readonly CustomModel[] | undefi
 }
 
 /** moje kapije zadatog tipa nacrtane od modela ograde `fenceModelId` (podrazumevana prva); `support` samo za klizne (na šini / samonoseća) */
-export function gateModelsFor(list: readonly CustomModel[] | undefined, gateType: GateType, fenceModelId: string, support?: 'ground_rail' | 'cantilever'): CustomModel[] {
+export function gateModelsFor(list: readonly CustomModel[] | undefined, gateType: GateType, fenceModelId: string, support?: 'ground_rail' | 'cantilever', radius?: boolean): CustomModel[] {
   const key = leafKeyOf(fenceModelId, list);
   return (list ?? [])
-    .filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom && m.parts.length > 0 && m.gate?.gateType === gateType && m.leafModelId === key && (!support || m.gate?.sliding?.support === support))
+    .filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom && m.parts.length > 0 && m.gate?.gateType === gateType && m.leafModelId === key && (!support || m.gate?.sliding?.support === support)
+      // radijus klizna kapija i obična klizna kapija na šini su posebne kartice
+      && (radius === undefined || Boolean(m.gate?.sliding?.radius) === radius))
     .sort((a, b) => Number(!!b.gateDefault) - Number(!!a.gateDefault));
 }

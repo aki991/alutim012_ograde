@@ -4,6 +4,7 @@ import type { Component, Role, Shape } from '../../domain/gates/slidingAssembly'
 import type { Gate } from '../../domain/models/types';
 import { ramInsets } from '../../domain/models/tubes';
 import { InfillArt } from '../fences/InfillArt';
+import { panelPoses, railPath, railPoints, type PanelPose } from '../../domain/gates/radiusGate';
 
 /** Referentne boje priloga: pokretno krilo, pogon/ručni okov, vođenje i prihvat, fiksna podloga. */
 export const SLIDING_COLORS = { leaf: '#23415e', infill: '#7694ad', drive: '#b75321', guide: '#08786a', fixed: '#737e8a', foundation: '#e2e7ed', open: '#849bae' } as const;
@@ -69,9 +70,20 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
     if (s.t === 'line') return <line key={key} x1={X(s.x1 + dx)} y1={Y(s.y1)} x2={X(s.x2 + dx)} y2={Y(s.y2)} stroke={fill} strokeWidth={s.sw} strokeLinecap="square" {...extra} />;
     return <polygon key={key} points={s.pts.map(([x, y]) => `${X(x + dx)},${Y(y)}`).join(' ')} fill={fill} {...extra} />;
   };
+  // radijus kapija: svako platno ima svoj položaj na šini; sa ulice se platno na luku vidi skraćeno (kosinus ugla platna)
+  const rp = res.radiusPanels && spec.radius ? res.radiusPanels : null;
+  const poses: PanelPose[] | null = rp ? panelPoses(spec.radius!, res.W, railPath(spec.radius!, res.W, res.at('railStart')), t) : null;
+  const pitch = rp ? rp.starts[1] ?? rp.width : 1;
+  const panelOf = (x: number): number => (rp ? Math.min(rp.starts.length - 1, Math.max(0, Math.floor(x / Math.max(1, pitch)))) : 0);
+  const panelTf = (i: number): string | undefined => {
+    if (!rp || !poses?.[i]) return undefined;
+    const a = rp.starts[i]; const p = poses[i];
+    return `translate(${X(p.front.x)} 0) scale(${p.dir.x} 1) translate(${-X(a)} 0)`;
+  };
+  const shapeX = (sh: Shape): number => (sh.t === 'rect' ? sh.x + sh.w / 2 : sh.t === 'circle' ? sh.cx : sh.t === 'line' ? (sh.x1 + sh.x2) / 2 : sh.pts.reduce((n, q) => n + q[0], 0) / Math.max(1, sh.pts.length));
   const draw = (c: Component) => {
     if (c.detail && !detail) return null;
-    const dx = c.moving ? t : 0;
+    const dx = c.moving && !rp ? t : 0;
     const fill = c.key === 'foundation' ? SLIDING_COLORS.foundation : color(c.role);
     const op = c.role === 'infill' ? 0.82 : 1;
     return (
@@ -79,7 +91,9 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
         style={{ ...(onPartClick ? { cursor: 'pointer' } : {}), ...(highlight?.includes(c.key) ? { filter: 'drop-shadow(0 0 5px #d92d20)' } : {}) }}
         onClick={onPartClick ? (e) => { e.stopPropagation(); onPartClick(c.key); } : undefined}>
         <title>{c.label}{c.moving ? ' (pokretno)' : ' (fiksno)'}</title>
-        {c.shapes.map((s, i) => {
+        {rp && c.moving ? rp.starts.map((_, pi) => (
+          <g key={pi} transform={panelTf(pi)}>{c.shapes.map((s, i) => (panelOf(shapeX(s)) === pi ? shapeEl(s, `${c.key}-${i}`, 0, fill) : null))}</g>
+        )) : c.shapes.map((s, i) => {
           // rep: svaka cev je zaseban deo (data-tail-member), pa može da se izabere i uporedi sa krojnom listom
           const m = c.key === 'tail' ? res.tail?.[i] : undefined;
           if (!m) return shapeEl(s, `${c.key}-${i}`, dx, fill);
@@ -103,6 +117,10 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
   // isprekidana kontura otvorenog položaja (krilo i rep na punom hodu)
   const openOutline = (() => {
     if (realistic || noZone || !spec.showOpenOutline) return null;
+    if (rp) {
+      const open = panelPoses(spec.radius!, res.W, railPath(spec.radius!, res.W, res.at('railStart')), T);
+      return <g data-testid="sliding-open-outline">{open.map((p, i) => { const a = X(p.front.x); const b = X(p.back.x); return <rect key={i} x={Math.min(a, b)} y={Y(top)} width={Math.max(Math.abs(b - a), px)} height={res.frameHeight} fill="none" stroke={SLIDING_COLORS.open} strokeWidth={sw} strokeDasharray={dash} />; })}</g>;
+    }
     const pts: [number, number][] = cant
       ? [[T, fb], [T, top], [T + W, top], [T + mvEnd, fb + 30], [T + mvEnd, fb - 80], [T, fb - 80]]
       : [[T, fb], [T, top], [T + W, top], [T + W, fb]];
@@ -112,7 +130,7 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
   // zona uvlačenja: od kraja zatvorenog krila do kraja krila na punom hodu
   const zone = (() => {
     if (realistic || noZone) return null;
-    const a = X(W); const b = X(mvEnd + T);
+    const a = X(W); const b = X(rp ? Math.max(W, res.open.end) : mvEnd + T);
     return (
       <g data-testid="sliding-retract-zone">
         <rect x={Math.min(a, b)} y={Y(top + 60)} width={Math.abs(b - a)} height={top + 60} fill={SLIDING_COLORS.open} fillOpacity={0.07} />
@@ -125,7 +143,8 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
   const dims = (() => {
     if (!showDims || realistic) return null;
     const rows: { a: number; b: number; text: string; key: string }[] = [{ a: 0, b: T, text: `Hod ${fmt(T)}`, key: 'travel' }];
-    if (!cant) rows.push({ a: res.at('railStart'), b: res.at('railStart') + res.at('railLength'), text: `Šina ${fmt(res.at('railLength'))}`, key: 'rail' });
+    if (res.radiusRail) rows.push({ a: res.at('railStart'), b: Math.max(...railPoints(res.radiusRail).map((q) => q.x)), text: `Šina ${fmt(res.radiusRail.total)} (luk R ${fmt(res.radiusRail.R)})`, key: 'rail' });
+    else if (!cant) rows.push({ a: res.at('railStart'), b: res.at('railStart') + res.at('railLength'), text: `Šina ${fmt(res.at('railLength'))}`, key: 'rail' });
     else rows.push({ a: 0, b: res.at('carrierLength'), text: `C-profil ${fmt(res.at('carrierLength'))}`, key: 'carrier' });
     if (spec.clearOpening !== null && spec.clearOpening > 0) rows.push({ a: 0, b: spec.clearOpening, text: `Svetli otvor ${fmt(spec.clearOpening)}`, key: 'clear' });
     const fs = 12 * px;
@@ -155,7 +174,17 @@ export function SlidingAssemblyArt({ gate, clearStart, clearEnd, clearWidth, flo
   return (
     <g data-testid="sliding-assembly" data-variant={spec.presetId} data-opening={gate.opening} data-pct={pct}>
       {layer !== 'front' && <>{zone}{fixed.map(draw)}{openOutline}</>}
-      {layer === 'all' && spec.drawnLeaf && !noLeaf && (
+      {layer === 'all' && spec.drawnLeaf && !noLeaf && rp && (
+        // radijus kapija: svako platno je model ograde širine platna, na svom mestu (razmak između platana je za šarke)
+        <g data-sliding-part="leaf" data-moving="true" data-panels={rp.starts.length}>
+          {rp.starts.map((a, i) => (
+            <g key={i} transform={panelTf(i)} data-radius-panel={i}>
+              <InfillArt modelId={gate.infillModelId} x={Math.min(X(a), X(a + rp.width))} y={Y(top)} w={rp.width} h={res.frameHeight} frame={gate.params.frameMm} barSize={gate.params.barSizeMm} gap={gate.params.gapMm} lift={gate.params.liftMm} slats={gate.params.slats} hex={hex} colorKey={gate.color} ram={ramInsets(gate.infillModelId, gate.params)} uid={`${gate.id}-sl-${i}`} />
+            </g>
+          ))}
+        </g>
+      )}
+      {layer === 'all' && spec.drawnLeaf && !noLeaf && !rp && (
         // krilo iz modela (nacrtan model ili model ograde), podignuto od tla za odstojanje donje ivice rama; u probi hoda klizi sa okovom
         <g data-sliding-part="leaf" data-moving="true" transform={`translate(${X(t) - X(0)} 0)`}>
           <InfillArt modelId={gate.infillModelId} x={Math.min(X(0), X(W))} y={Y(top)} w={W} h={res.frameHeight} frame={gate.params.frameMm} barSize={gate.params.barSizeMm} gap={gate.params.gapMm} lift={gate.params.liftMm} slats={gate.params.slats} hex={hex} colorKey={gate.color} ram={ramInsets(gate.infillModelId, gate.params)} uid={`${gate.id}-sl`} />

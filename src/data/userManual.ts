@@ -175,7 +175,7 @@ export const MANUAL: ManualChapter[] = [
           { list: [
             '**Platno**: polje ograde izabranog modela.',
             '**Pešačka, Jednokrilna i Dvokrilna kapija**: krilna kapija od istog modela. Ako za ogradu postoje vaši tipovi kapija, iznad dugmeta je izbor tipa („Osnovna kapija“ ili tip).',
-            '**Klizna kapija** (po šini u podu) i **Samostojeća klizna kapija** (samonoseća, sa kolicima i repom): dugmad **Ručna** i **Motorna**.',
+            '**Klizna kapija** (po šini u podu), **Samostojeća klizna kapija** (samonoseća, sa kolicima i repom) i **Radijus klizna kapija** (platna na šarkama, šina skreće u luk): dugmad **Ručna** i **Motorna**.',
             '**Prazan prostor**: slobodan otvor bez ispune.',
             '**Stubovi** (aluminijumski, betonski, betonski sa podnožjem…): primenjuju se na izabrani stub ili na sve.',
           ] },
@@ -344,6 +344,7 @@ export const MANUAL: ManualChapter[] = [
           { list: [
             '**Klizna po šini**: krilo na točkićima po podnoj šini.',
             '**Samostojeća (samonoseća)**: krilo visi na kolicima preko nosećeg C-profila, sa repom; nema šine u otvoru.',
+            '**Radijus klizna**: krilo je podeljeno na više platana spojenih šarkama, svako platno ima svoja dva točkića; šina je prava preko otvora, pa se na zadatoj meri lomi u luk ka dvorištu. U panelu kapije se zadaju broj platana, razmak između platana, broj šarki po spoju, radijus šine, mesto loma i ugao luka.',
             '**Ručna / Motorna**: motorna dobija zupčastu letvu, motor, krajnje prekidače, fotoćelije i lampu.',
           ] },
           { p: 'Panel klizne kapije prikazuje sklop: hod, odstojanje rama od tla, točkiće ili kolica, šinu ili C-profil, rep i provere (npr. da li su točkići na šini kroz ceo hod). **Prostor za povlačenje** upozorava ako krilu nema mesta da se otvori.' },

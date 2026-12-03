@@ -5,7 +5,7 @@ import { basicGateRows, type BomRow } from '../../domain/gates/basicBom';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GateDrawingThumb } from '../../components/designer/PartsSvg';
-import { ElementThumb, GateModelThumb, SlidingThumb } from '../../components/editor/Catalog';
+import { ElementThumb, GateModelThumb, SlidingThumb, slidingHiddenKey } from '../../components/editor/Catalog';
 import { ActionsMenu, Page, PageHeader } from '../../components/ui/Common';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { GATE_TYPE_LABELS, leafKeyOf } from '../../domain/gates/gateModels';
@@ -19,7 +19,7 @@ import { useAppStore, useListedProjects } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 
 /** Osnovne kapije redom: pešačka, jednokrilna, dvokrilna, klizna i samostojeća klizna (klizne sa izborom ručna / motorna). */
-type SlidingKind = { id: string; title: string; subtitle: string; preset: SlidingPresetId };
+type SlidingKind = { id: string; title: string; subtitle: string; preset: SlidingPresetId; radius?: boolean };
 const BASIC: { type: GateType; subtitle: string }[] = [
   { type: 'pedestrian', subtitle: 'Za prolaz ljudi' },
   { type: 'single', subtitle: 'Jedno krilo' },
@@ -28,6 +28,7 @@ const BASIC: { type: GateType; subtitle: string }[] = [
 const SLIDING: SlidingKind[] = [
   { id: 'sliding', title: 'Klizna kapija', subtitle: 'Klizi po šini u podu', preset: 'klizna_sina_rucna' },
   { id: 'sliding-self', title: 'Samostojeća klizna kapija', subtitle: 'Samonoseća, kolica i rep, bez šine', preset: 'samonoseca_rucna' },
+  { id: 'sliding-radius', title: 'Radijus klizna kapija', subtitle: 'Platna spojena šarkama, svako na svojim točkićima; šina skreće u luk', preset: 'klizna_sina_rucna', radius: true },
 ];
 /** velika sličica kao na stranici Modeli ograda (odnos 16:10) */
 const THUMB = { width: 330, height: 206 };
@@ -72,9 +73,9 @@ export default function GateModelsPage() {
   const safeThumbModel = isTerraceModel(thumbModel as FenceModelId) ? shownModel : thumbModel;
   useEffect(() => { setThumbModel(useAppStore.getState().gateInfillWithFrame(shownModel)); }, [shownModel, customModels, materials]);
   // osnovne kapije se samo gledaju: crtež se otvara bez mogućnosti menjanja, a za izmene se kapija sačuva kao nov tip
-  const openSliding = (p: SlidingPresetId) => navigate(`/modeli/crtanje/${useAppStore.getState().startSlidingDorada(p, doradaModel)}`, { state: { kind: 'gate', readOnly: true } });
+  const openSliding = (p: SlidingPresetId, radius?: boolean) => navigate(`/modeli/crtanje/${useAppStore.getState().startSlidingDorada(p, doradaModel, radius)}`, { state: { kind: 'gate', readOnly: true } });
   const openBasic = (t: GateType) => navigate(`/modeli/crtanje/${useAppStore.getState().startGateDorada(t, doradaModel)}`, { state: { kind: 'gate', readOnly: true } });
-  const startSliding = (source: { preset: SlidingPresetId }) => { const id = useAppStore.getState().newProjectFromSliding(source); if (id) navigate(`/editor/${id}`); };
+  const startSliding = (source: { preset: SlidingPresetId; radius?: boolean }) => { const id = useAppStore.getState().newProjectFromSliding(source); if (id) navigate(`/editor/${id}`); };
 
   const usedBy = (modelId: string): string[] => projects.filter((p) => p.items.some((it) => it.kind === 'gate' && it.infillModelId === modelId)).map((p) => p.name);
   const startNew = (m: CustomModel) => { const id = useAppStore.getState().newProjectFromGateModel(m.id); if (id) navigate(`/editor/${id}`); };
@@ -108,16 +109,16 @@ export default function GateModelsPage() {
             </article>
           ))}
           {/* klizne kapije kao sklop; ručna / motorna se bira u projektu, Doradi pravi nov model koji se menja deo po deo */}
-          {SLIDING.filter((k) => !hidden.includes(`gate:slide:${k.preset}`) && matches(k.title, 'sliding')).map((k) => (
+          {SLIDING.filter((k) => !hidden.includes(slidingHiddenKey(k.preset, k.radius)) && matches(k.title, 'sliding')).map((k) => (
             <article key={k.id} className="card overflow-hidden flex flex-col" data-testid={`basic-${k.id}`}>
-              <div className="relative aspect-[16/10] bg-[#eef2f6] overflow-hidden border-b border-line grid place-items-center" data-fence-model={shownModel}><SlidingThumb preset={k.preset} model={safeThumbModel as typeof shownModel} size={THUMB} /></div>
+              <div className="relative aspect-[16/10] bg-[#eef2f6] overflow-hidden border-b border-line grid place-items-center" data-fence-model={shownModel}><SlidingThumb preset={k.preset} model={safeThumbModel as typeof shownModel} size={THUMB} radius={k.radius} /></div>
               <div className="p-4 flex-1 flex flex-col">
                 <h3 className="min-h-[48px] line-clamp-2 font-bold text-[17px]">{k.title}</h3>
                 <p className="text-sm text-muted mt-0.5">{k.subtitle}</p>
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 mt-auto pt-4 [&>.btn]:whitespace-normal [&>.btn]:min-w-0">
-                  <button className="btn flex-1 !px-2" data-testid={`rework-sliding-${k.preset}`} title="Prikazuje crtež kapije (bez menjanja); za izmene sačuvajte kapiju kao nov tip" onClick={() => openSliding(k.preset)}><PencilRuler size={16} />Uredi model</button>
-                  <button className="btn btn-primary flex-1 !px-2" data-testid={`use-sliding-${k.preset}`} onClick={() => startSliding({ preset: k.preset })}>Koristi model</button>
-                  <ActionsMenu label="Radnje modela" actions={[{ label: 'Sastavnica', onClick: () => setBasicBom({ title: k.title, rows: basicGateRows(k.preset, doradaModel, customModels, materials) }) }, { label: 'Obriši iz biblioteke', onClick: () => useAppStore.getState().hideModel(`gate:slide:${k.preset}`), danger: true }]} />
+                  <button className="btn flex-1 !px-2" data-testid={`rework-${k.radius ? 'radius' : 'sliding'}-${k.preset}`} title="Prikazuje crtež kapije (bez menjanja); za izmene sačuvajte kapiju kao nov tip" onClick={() => openSliding(k.preset, k.radius)}><PencilRuler size={16} />Uredi model</button>
+                  <button className="btn btn-primary flex-1 !px-2" data-testid={`use-${k.radius ? 'radius' : 'sliding'}-${k.preset}`} onClick={() => startSliding({ preset: k.preset, radius: k.radius })}>Koristi model</button>
+                  <ActionsMenu label="Radnje modela" actions={[{ label: 'Sastavnica', onClick: () => setBasicBom({ title: k.title, rows: basicGateRows(k.radius ? 'radius' : k.preset, doradaModel, customModels, materials) }) }, { label: 'Obriši iz biblioteke', onClick: () => useAppStore.getState().hideModel(slidingHiddenKey(k.preset, k.radius)), danger: true }]} />
                 </div>
               </div>
             </article>
@@ -139,7 +140,7 @@ export default function GateModelsPage() {
                 <div className="p-4 flex-1 flex flex-col">
                   <h3 className="min-h-[48px] line-clamp-2 font-bold text-[17px]" data-testid="gate-model-name">{m.name || 'Model bez naziva'}</h3>
                   <p className="text-sm text-muted mt-0.5">Kapija · {m.widthMm} × {m.heightMm + (m.gate?.gateType === 'sliding' ? m.gate.sliding?.frameBottomY ?? 0 : 0)} mm · {m.parts.length} delova</p>
-                  <p className="text-[12.5px] text-muted">{GATE_TYPE_LABELS[m.gate?.gateType ?? 'pedestrian']} · mere kapije v{m.gate?.version ?? 1}{m.gateDefault ? ' · podrazumevana' : ''}</p>
+                  <p className="text-[12.5px] text-muted">{m.gate?.sliding?.radius ? 'Radijus klizna kapija' : GATE_TYPE_LABELS[m.gate?.gateType ?? 'pedestrian']} · mere kapije v{m.gate?.version ?? 1}{m.gateDefault ? ' · podrazumevana' : ''}</p>
                   <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 mt-auto pt-4 [&>.btn]:whitespace-normal [&>.btn]:min-w-0">
                     <button className="btn !px-2.5 shrink-0" data-testid="open-gate-model" onClick={() => navigate(`/modeli/crtanje/${m.id}`)}><PencilRuler size={16} />Uredi model</button>
                     <button className="btn btn-primary flex-1 !px-2" data-testid="use-gate-model" disabled={m.parts.length === 0} onClick={() => useModel(m)}>Koristi model</button>

@@ -139,10 +139,10 @@ export function PartMesh({ part: source, shape, hex, materialKey, selected }: { 
 }
 
 /** 3D prikaz nacrtanog modela: profili su izvučeni iz svog poprečnog preseka, komadni delovi su sklopljeni iz jednostavnih tela. */
-export default function Designer3D({ model, parts, selectedId, sliding, posts, floorMm = 0, postHex = '#4b5563' }: { model: CustomModel; parts: ResolvedPart[]; selectedId: string | null; sliding?: SlidingOverlay3D | null; /** stubovi uz kapiju: leva ivica, debljina i visina (mm) */ posts?: { x: number; w: number; h: number }[] | null; /** tlo ispod donje ivice crteža (mm) */ floorMm?: number; /** boja stubova (boja kapije) */ postHex?: string }) {
+export default function Designer3D({ model, parts, selectedId, sliding, posts, floorMm = 0, postHex = '#4b5563', copies, spanMm }: { /** radijus klizna kapija: X pomeraji ostalih platana (crtež je jedno platno) */ copies?: number[]; /** ukupna širina kapije za kameru (mm), kad je veća od crteža */ spanMm?: number; model: CustomModel; parts: ResolvedPart[]; selectedId: string | null; sliding?: SlidingOverlay3D | null; /** stubovi uz kapiju: leva ivica, debljina i visina (mm) */ posts?: { x: number; w: number; h: number }[] | null; /** tlo ispod donje ivice crteža (mm) */ floorMm?: number; /** boja stubova (boja kapije) */ postHex?: string }) {
   // tlo: klizna kapija ima krilo podignuto za donju ivicu rama, krilna kapija za donji zazor iz „Mere kapije“
   const ground = sliding ? sliding.groundMm / 1000 : floorMm / 1000;
-  const W = model.widthMm / 1000; const H = model.heightMm / 1000;
+  const W = (spanMm ?? model.widthMm) / 1000; const H = model.heightMm / 1000;
   const dist = Math.max(W, H) * 1.5 + 0.8;
   // okov stoji u sredini krila po dubini (Z), ne na unapred zadatoj ravni
   const zx = useMemo(() => zExtent(parts), [parts]);
@@ -162,6 +162,11 @@ export default function Designer3D({ model, parts, selectedId, sliding, posts, f
         </mesh>
         <group scale={0.001}>
           {parts.map((r) => <PartMesh key={r.part.id} part={r.part} shape={r.shape} hex={r.hex} materialKey={r.material ? materialKey(r.material) : 'x'} selected={r.part.id === selectedId} />)}
+          {copies?.map((off) => (
+            <group key={off} position={[off, 0, 0]} data-testid="designer-3d-panel-copy">
+              {parts.map((r) => <PartMesh key={r.part.id} part={r.part} shape={r.shape} hex={r.hex} materialKey={r.material ? materialKey(r.material) : 'x'} selected={false} />)}
+            </group>
+          ))}
           {posts?.map((q, i) => (
             <mesh key={i} position={[q.x + q.w / 2, q.h / 2 - floorMm, zMid]} castShadow data-testid={`designer-3d-post-${i}`}>
               <boxGeometry args={[q.w, q.h, q.w]} />

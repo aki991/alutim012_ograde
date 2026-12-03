@@ -1,6 +1,7 @@
 import PRESETS_JSON from '../../data/slidingGatePresets.json';
 import { bomPart, compPart, dimOf, isPartOn } from './slidingParts';
 import { tailGeometry, type TailBrace, type TailDefaults, type TailMember, type TailResult } from './slidingTail';
+import { hingesPerJointOf, openFootprint, panelStarts, panelWidthOf, radiusOf, railLayout, railPath, railPoints, sagitta, wheelInset, type RadiusSpec, type RailLayout } from './radiusGate';
 
 export type { TailBrace } from './slidingTail';
 
@@ -109,6 +110,8 @@ export interface SlidingSpec {
    * „stub vođice — centar (X)“ računata od kraja krila (X = dužina krila − ova mera). Bez vrednosti: kao vođica (35 samonoseća, 60 na šini).
    */
   guideOverhang?: number;
+  /** radijus klizna kapija: krilo od više platana spojenih šarkama, svako platno na svojim točkićima, šina se lomi u luk (vidi radiusGate) */
+  radius?: RadiusSpec;
 }
 
 /** polazna debljina stuba (mm) za prikaz računske vrednosti „stub prihvatnika“ u crtanju kapije, gde stuba nema */
@@ -322,6 +325,9 @@ export interface SlidingResult {
   tailDefaults?: TailDefaults;
   /** dozvoljen raspon mera ojačanja po ID-u ojačanja (pos, pos2): veća ili manja vrednost se ne prihvata */
   tailRanges?: TailResult['ranges'];
+  /** radijus kapija: šina (pravi deo, luk, produžetak) i platna u zatvorenom položaju */
+  radiusRail?: RailLayout;
+  radiusPanels?: { starts: number[]; width: number; inset: number; hinges: number };
 }
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
@@ -357,7 +363,15 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   // deo koji nije postavljen na kapiju (ili krilo nacrtano u crtanju modela) se ne crta
   const add = (c: Component) => { const pk = compPart(c.key); if (!pk || on(pk)) comps.push(c); };
   // točkići i kolica: prvi od početka, razmak i broj
-  const wheelXs = Array.from({ length: Math.max(1, Math.round(D('wheel.count'))) }, (_, i) => at('wheel1') + i * D('wheel.gap'));
+  // radijus kapija: dva točkića na svakom platnu, šarke između platana
+  const rad = !cant && spec.radius ? spec.radius : null;
+  const panelW = rad ? panelWidthOf(rad, W) : W;
+  const starts = rad ? panelStarts(rad, W) : [0];
+  const wIns = wheelInset(panelW);
+  const radiusPanels = rad ? { starts, width: panelW, inset: wIns, hinges: hingesPerJointOf(rad, fh) } : undefined;
+  const radiusRail = rad ? railLayout(rad, W, at('railStart'), travelOf(spec0, W)) : undefined;
+  if (rad && radiusRail) { pos.railLength.value = Math.round(radiusRail.total); pos.railLength.manual = false; }
+  const wheelXs = rad ? starts.flatMap((a) => [a + wIns, a + panelW - wIns]) : Array.from({ length: Math.max(1, Math.round(D('wheel.count'))) }, (_, i) => at('wheel1') + i * D('wheel.gap'));
   const carXs = Array.from({ length: Math.max(1, Math.round(D('car.count'))) }, (_, i) => at('carriage1') + i * D('car.gap'));
 
   // ---- pokretno: ram, bočni U-profili, prečke ----
@@ -396,7 +410,17 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
       { t: 'circle' as const, cx: x, cy: railTop + wr, r: wr },
       { t: 'rect' as const, x: x - br / 2, y: railTop + wr, w: br, h: Math.max(0, fb - railTop - wr) },
     ]) });
-    add({ key: 'rail', label: 'Podna šina', moving: false, role: 'fixed', detail: false, shapes: [{ t: 'rect', x: at('railStart'), y: 0, w: at('railLength'), h: railTop }] });
+    if (radiusRail) {
+      // u pogledu sa ulice luk šine se vidi skraćeno: do najdalje tačke šine po X
+      const far = Math.max(radiusRail.bend, ...railPoints(radiusRail).map((q) => q.x));
+      add({ key: 'rail', label: 'Podna šina (prava i savijena)', moving: false, role: 'fixed', detail: false, shapes: [{ t: 'rect', x: at('railStart'), y: 0, w: far - at('railStart'), h: railTop }] });
+      if (radiusPanels && radiusPanels.starts.length > 1) {
+        const hd = D('hinge.d'); const hh = D('hinge.h'); const n = radiusPanels.hinges;
+        const ys = Array.from({ length: n }, (_, j) => fb + fh * (n <= 1 ? 0.5 : 0.14 + (0.72 * j) / (n - 1)));
+        const gap = radiusOf(rad!, W).gapMm;
+        add({ key: 'hinges', label: 'Šarke između platana', moving: true, role: 'guide', detail: false, shapes: radiusPanels.starts.slice(0, -1).flatMap((a) => ys.map((y) => ({ t: 'rect' as const, x: a + panelW + gap / 2 - hd / 2, y: y - hh / 2, w: hd, h: hh }))) });
+      }
+    } else add({ key: 'rail', label: 'Podna šina', moving: false, role: 'fixed', detail: false, shapes: [{ t: 'rect', x: at('railStart'), y: 0, w: at('railLength'), h: railTop }] });
     // točkić sa nosačem ulazi u donji profil rama (kao u prilogu), ali ne sme da izađe iznad njega u ispunu
     if (on('wheels') && railTop + spec.wheelDiameter > fb + ff + 0.5) fitCheck = { key: 'wheelFit', level: 'warn', title: 'Točkić i ram', field: 'wheelDiameter', msg: `Točkić Ø${Math.round(spec.wheelDiameter)} na šini visine ${fmt(railTop)} dostiže ${fmt(railTop + spec.wheelDiameter)} od tla, a donji profil rama završava na ${fmt(fb + ff)}. Smanjite točkić ili podignite ram.` };
   } else {
@@ -434,7 +458,8 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   const rD = D('guide.rollerD'); const rH = D('guide.rollerH'); const rG = D('guide.rollerGap');
   add({ key: 'guideRollers', label: 'Valjci gornje vođice', moving: false, role: 'drive', detail: true, shapes: [-1, 1].map((sgn) => ({ t: 'rect' as const, x: at('upperGuide') + (sgn * rG) / 2 - rD / 2, y: top - gDrop + (gH - rH) / 2, w: rD, h: rH })) });
   add({ key: 'catch', label: 'Prihvatnik krila', moving: false, role: 'guide', detail: false, shapes: [{ t: 'rect', x: at('catch') - CATCH_BACK, y: top - D('catch.drop'), w: D('catch.w'), h: D('catch.h') }] });
-  add({ key: 'stop', label: 'Mehanički graničnik otvaranja', moving: false, role: 'guide', detail: false, shapes: [{ t: 'rect', x: at('stop'), y: 0, w: D('stop.w'), h: D('stop.h') }] });
+  // radijus kapija: graničnici su na krajevima šine (u sastavnici), krilo staje na kraju luka
+  if (!rad) add({ key: 'stop', label: 'Mehanički graničnik otvaranja', moving: false, role: 'guide', detail: false, shapes: [{ t: 'rect', x: at('stop'), y: 0, w: D('stop.w'), h: D('stop.h') }] });
 
   // ---- pogon ----
   let rack: SlidingResult['rack'];
@@ -445,8 +470,16 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
     const mounts = Array.from({ length: mCount }, (_, i) => r1(m0 + ((m1 - m0) * i) / Math.max(1, mCount - 1)));
     rack = { start: rs, end: re, mounts };
     const rackY = fb + D('rack.y'); const rackH = D('rack.h');
-    add({ key: 'rack', label: 'Zupčasta letva', moving: true, role: 'drive', detail: false, shapes: [{ t: 'rect', x: rs, y: rackY, w: spec.rackLength, h: rackH }] });
-    add({ key: 'rackMounts', label: 'Nosači letve', moving: true, role: 'drive', detail: true, shapes: mounts.map((x) => ({ t: 'rect' as const, x: x - D('mount.w') / 2, y: rackY + rackH, w: D('mount.w'), h: D('mount.h') })) });
+    if (radiusPanels) {
+      // radijus kapija: letva je podeljena po platnima (svako platno nosi svoj komad), sa po dva nosača
+      const segs = radiusPanels.starts.map((a) => [a + 10, a + panelW - 10] as const);
+      rack = { start: segs[0][0], end: segs[segs.length - 1][1], mounts: segs.flatMap(([a, b]) => [r1(a + Math.min(160, (b - a) / 4)), r1(b - Math.min(160, (b - a) / 4))]) };
+      add({ key: 'rack', label: 'Zupčasta letva (po platnima)', moving: true, role: 'drive', detail: false, shapes: segs.map(([a, b]) => ({ t: 'rect' as const, x: a, y: rackY, w: b - a, h: rackH })) });
+      add({ key: 'rackMounts', label: 'Nosači letve', moving: true, role: 'drive', detail: true, shapes: rack.mounts.map((x) => ({ t: 'rect' as const, x: x - D('mount.w') / 2, y: rackY + rackH, w: D('mount.w'), h: D('mount.h') })) });
+    } else {
+      add({ key: 'rack', label: 'Zupčasta letva', moving: true, role: 'drive', detail: false, shapes: [{ t: 'rect', x: rs, y: rackY, w: spec.rackLength, h: rackH }] });
+      add({ key: 'rackMounts', label: 'Nosači letve', moving: true, role: 'drive', detail: true, shapes: mounts.map((x) => ({ t: 'rect' as const, x: x - D('mount.w') / 2, y: rackY + rackH, w: D('mount.w'), h: D('mount.h') })) });
+    }
     const plateW = D('motor.plateW'); const plateH = D('motor.plateH'); const bodyW = D('motor.bodyW');
     add({ key: 'motor', label: 'Motor sa centralom na ploči', moving: false, role: 'drive', detail: false, depth: D('motor.depth'), shapes: [{ t: 'rect', x: at('pinion') - plateW / 2, y: 0, w: plateW, h: plateH }, { t: 'rect', x: at('pinion') - bodyW / 2, y: plateH, w: bodyW, h: Math.max(60, D('motor.h') - plateH) }] });
     add({ key: 'pinion', label: 'Pogonski zupčanik', moving: false, role: 'drive', detail: true, shapes: [{ t: 'circle', cx: at('pinion'), cy: rackY - 20, r: D('pinion.d') / 2 }] });
@@ -477,7 +510,21 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   if (!spec.drawnLeaf && n > 1 && manualGap !== null && lastTop > inner + 0.5) checks.push({ key: 'infillGap', level: 'error', title: 'Razmak prečki', field: 'infill.gap', msg: `${n} prečki sa razmakom ${fmt(manualGap)} traže ${fmt(lastTop)} unutrašnje visine, a ima ${fmt(inner)} (prelazi za ${fmt(lastTop - inner)}). Smanjite razmak ili broj prečki.` });
   if (!spec.drawnLeaf && n > 1 && pitch < sec) checks.push({ key: 'infill', level: 'error', title: 'Ispuna', field: 'infillCount', msg: `${n} prečki ${sec} × ${sec} mm ne staje u unutrašnju visinu ${fmt(inner)} (razmak bi bio ${fmt(pitch - sec)}).` });
 
-  if (!cant && on('rail') && on('wheels')) {
+  if (rad && radiusRail && radiusPanels) {
+    const q = radiusOf(rad, W);
+    const lastClosed = wheelXs[wheelXs.length - 1];
+    checks.push(lastClosed > radiusRail.bend + 0.5
+      ? { key: 'radiusBend', level: 'error', title: 'Mesto loma šine', field: 'radius.bend', msg: `Šina se lomi na X ${fmt(radiusRail.bend)}, a zadnji točkić zatvorene kapije je na X ${fmt(lastClosed)}: zatvorena kapija mora da stoji na pravom delu šine. Pomerite lom šine na najmanje ${fmt(Math.ceil(lastClosed + 50))}.` }
+      : { key: 'radiusBend', level: 'ok', title: 'Mesto loma šine', field: 'radius.bend', msg: `Zatvorena kapija stoji na pravom delu šine (lom na X ${fmt(radiusRail.bend)}, ${fmt(radiusRail.bend - W)} iza kraja krila).` });
+    if (on('upperGuide') && radiusRail.bend < at('upperGuide') + D('guide.w') / 2) checks.push({ key: 'radiusGuide', level: 'warn', title: 'Lom šine i gornja vođica', field: 'radius.bend', msg: `Luk šine počinje na X ${fmt(radiusRail.bend)}, pre kraja gornje vođice (X ${fmt(at('upperGuide') + D('guide.w') / 2)}): platno skreće dok je još u vođici.` });
+    const chord = panelW - 2 * wIns;
+    const sg = sagitta(q.radiusMm, chord);
+    checks.push(chord >= 2 * q.radiusMm
+      ? { key: 'radiusPanel', level: 'error', title: 'Platno i radijus', field: 'radius.radiusMm', msg: `Razmak točkića na platnu (${fmt(chord)}) je veći od prečnika luka (${fmt(2 * q.radiusMm)}): platno ne može da pređe luk. Povećajte radijus ili broj platana.` }
+      : { key: 'radiusPanel', level: sg > 120 ? 'warn' : 'ok', title: 'Platno na luku', field: 'radius.radiusMm', msg: `Na luku sredina platna odstupa od šine ${fmt(sg)} (platno ${fmt(panelW)}, točkići na ${fmt(chord)}, radijus ${fmt(q.radiusMm)}).${sg > 120 ? ' Odstupanje je veliko: povećajte radijus ili broj platana.' : ''}`, basis: 'Strelica luka između dva točkića istog platna.' });
+    const fp = openFootprint(rad, W, railPath(rad, W, at('railStart')), T);
+    checks.push({ key: 'radiusSpace', level: 'ok', title: 'Otvorena kapija u osnovi', field: 'radius.angleDeg', msg: `Otvorena kapija zauzima ${fmt(Math.max(0, fp.maxX - W))} iza kraja otvora (duž ograde) i ${fmt(fp.maxZ)} u dvorište. Šina: pravi deo ${fmt(radiusRail.straight)}, luk ${fmt(radiusRail.arc)}${radiusRail.tail > 0.5 ? `, produžetak ${fmt(radiusRail.tail)}` : ''}.`, basis: 'Platna na punom hodu, mereno od ravni krila.' });
+  } else if (!cant && on('rail') && on('wheels')) {
     const rs = at('railStart'); const re = rs + at('railLength');
     const bad: string[] = [];
     for (const [nm, x] of wheelXs.map((x, i) => [`${i + 1}. točkić`, x] as const)) {
@@ -531,7 +578,7 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
 
   // graničnik: krilo na kraju hoda ne sme da ga probije (pokretni kraj u otvorenom položaju)
   const openEnd = mvEnd + T;
-  if (on('stop') && at('stop') < openEnd - 0.5) checks.push({ key: 'stop', level: 'error', title: 'Graničnik otvaranja', field: 'stop', msg: `Graničnik je na X ${fmt(at('stop'))}, a kraj krila na punom hodu dolazi do X ${fmt(openEnd)} — hod bi se zaustavio ${fmt(openEnd - at('stop'))} ranije.` });
+  if (!rad && on('stop') && at('stop') < openEnd - 0.5) checks.push({ key: 'stop', level: 'error', title: 'Graničnik otvaranja', field: 'stop', msg: `Graničnik je na X ${fmt(at('stop'))}, a kraj krila na punom hodu dolazi do X ${fmt(openEnd)} — hod bi se zaustavio ${fmt(openEnd - at('stop'))} ranije.` });
 
   // prolaz i bočni prostor (pojednostavljene pravolinijske granice)
   if (spec.clearOpening === null) checks.push({ key: 'passage', level: 'pending', title: 'Slobodan prolaz', field: 'clearOpening', msg: 'Svetli otvor nije izmeren: provera prolaza čeka merenje.' });
@@ -542,7 +589,7 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   if (spec.sideSpace === null) checks.push({ key: 'side', level: 'pending', title: 'Bočni prostor', field: 'sideSpace', msg: 'Slobodan prostor na strani otvaranja nije izmeren: provera čeka merenje.' });
   else {
     const passEnd = spec.clearOpening ?? W;
-    const need = Math.max(openEnd, at('stop') + 90, !cant ? at('railStart') + at('railLength') : 0) - passEnd;
+    const need = (rad ? openFootprint(rad, W, railPath(rad, W, at('railStart')), T).maxX : Math.max(openEnd, at('stop') + 90, !cant ? at('railStart') + at('railLength') : 0)) - passEnd;
     checks.push(spec.sideSpace < need
       ? { key: 'side', level: 'error', title: 'Bočni prostor', field: 'sideSpace', msg: `Krilo${cant ? ' i rep' : ''}, graničnik${!cant ? ' i šina' : ''} traže ${fmt(need)} iza prolaza, a raspoloživo je ${fmt(spec.sideSpace)} (nedostaje ${fmt(need - spec.sideSpace)}).`, basis: `Od kraja prolaza (X ${fmt(passEnd)}) do najdaljeg dela u otvorenom položaju.` }
       : { key: 'side', level: 'ok', title: 'Bočni prostor', field: 'sideSpace', msg: `Potrebno ${fmt(need)} iza prolaza, raspoloživo ${fmt(spec.sideSpace)}.`, basis: `Od kraja prolaza (X ${fmt(passEnd)}) do najdaljeg dela u otvorenom položaju.` });
@@ -561,9 +608,12 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   // granice crteža: svi postavljeni delovi (pokretni i u otvorenom položaju) i zona uvlačenja
   let minX = -120; let maxX = openEnd;
   const xr = (sh: Shape): [number, number] => (sh.t === 'rect' ? [sh.x, sh.x + sh.w] : sh.t === 'circle' ? [sh.cx - sh.r, sh.cx + sh.r] : sh.t === 'line' ? [Math.min(sh.x1, sh.x2) - sh.sw / 2, Math.max(sh.x1, sh.x2) + sh.sw / 2] : [Math.min(...sh.pts.map((q) => q[0])), Math.max(...sh.pts.map((q) => q[0]))]);
-  for (const c of comps) for (const sh of c.shapes) { const [a, b] = xr(sh); minX = Math.min(minX, a - 60); maxX = Math.max(maxX, b + (c.moving ? T : 0) + 60); }
+  // radijus kapija: pokretni delovi ne idu pravo za hod, nego skreću na luk; granica je najdalja tačka otvorenih platana i šine po X
+  const radEnd = rad ? openFootprint(rad, W, railPath(rad, W, at('railStart')), T).maxX : 0;
+  if (rad) maxX = Math.max(W, radEnd);
+  for (const c of comps) for (const sh of c.shapes) { const [a, b] = xr(sh); minX = Math.min(minX, a - 60); maxX = Math.max(maxX, b + (c.moving && !rad ? T : 0) + 60); }
 
-  return { spec, W, frameHeight: fh, pos, at, components: comps, checks, extents: { minX, maxX }, open: { front: T, end: openEnd }, rack, tail, tailDefaults, tailRanges };
+  return { spec, W, frameHeight: fh, pos, at, components: comps, checks, extents: { minX, maxX }, open: { front: T, end: rad ? radEnd : openEnd }, rack, tail, tailDefaults, tailRanges, radiusRail, radiusPanels };
 }
 
 /* ---------------- sastavnica ---------------- */
@@ -626,7 +676,16 @@ export function slidingBom(r: SlidingResult): SlidingBomItem[] {
   const buy = (key: string, name: string, qty: number, unit: SlidingBomItem['unit'], group: SlidingBomItem['group'], confirm = false, note?: string, kit = false): void => {
     push({ key, name, qty: qtyOf(key, qty), unit, shownMm: null, cutMm: null, buyMm: null, totalM: null, make: 'kupovina', group, confirm, note, kit });
   };
-  if (!cant) {
+  if (!cant && s.radius && r.radiusRail && r.radiusPanels) {
+    const rl = r.radiusRail; const q = radiusOf(s.radius, W);
+    const L = rl.straight;
+    push({ key: 'rail', name: 'Podna šina — pravi deo', qty: 1, unit: 'kom', shownMm: Math.round(L), cutMm: Math.round(cut('rail') ?? L), buyMm: null, totalM: Math.round(L / 10) / 100, make: 'kupovina', group: 'Oslonac i vođenje', confirm: false, note: L > SLIDING_PROFILE_STOCK_MM ? longNote(L) : 'od početka šine do mesta loma' });
+    if (rl.arc > 0.5) push({ key: 'railArc', name: `Podna šina — savijena R ${Math.round(q.radiusMm)} mm`, qty: 1, unit: 'kom', shownMm: Math.round(rl.arc), cutMm: Math.round(cut('railArc') ?? rl.arc), buyMm: null, totalM: Math.round(rl.arc / 10) / 100, make: 'kupovina', group: 'Oslonac i vođenje', confirm: true, note: `savija se na radijus ${Math.round(q.radiusMm)} mm (osa šine), luk ${Math.round((rl.arc / rl.R) * 180 / Math.PI)}°; savijanje potvrditi sa dobavljačem` });
+    if (rl.tail > 0.5) push({ key: 'railTail', name: 'Podna šina — produžetak posle luka', qty: 1, unit: 'kom', shownMm: Math.round(rl.tail), cutMm: Math.round(cut('railTail') ?? rl.tail), buyMm: null, totalM: Math.round(rl.tail / 10) / 100, make: 'kupovina', group: 'Oslonac i vođenje', confirm: false, note: 'pravo, u pravcu kraja luka' });
+    const n = r.radiusPanels.starts.length;
+    buy('wheels', `Donji točkić Ø${Math.round(s.wheelDiameter)} s nosačem`, 2 * n, 'kom', 'Oslonac i vođenje', false, `po 2 na svakom platnu (${n} platna)`);
+    if (n > 1) buy('hinges', 'Šarka između platana', (n - 1) * r.radiusPanels.hinges, 'kom', 'Okov', false, `${n - 1} spoj${n - 1 === 1 ? '' : n - 1 < 5 ? 'a' : 'eva'} × ${r.radiusPanels.hinges} šarke`);
+  } else if (!cant) {
     const L = r.at('railLength');
     push({ key: 'rail', name: 'Podna šina', qty: 1, unit: 'kom', shownMm: Math.round(L), cutMm: Math.round(cut('rail') ?? L), buyMm: null, totalM: Math.round(L / 10) / 100, make: 'kupovina', group: 'Oslonac i vođenje', confirm: false, note: L > SLIDING_PROFILE_STOCK_MM ? longNote(L) : 'ravan rez' });
     buy('wheels', `Donji točkić Ø${Math.round(s.wheelDiameter)} s nosačem`, Math.max(1, Math.round(D('wheel.count'))), 'kom', 'Oslonac i vođenje');
@@ -652,15 +711,16 @@ export function slidingBom(r: SlidingResult): SlidingBomItem[] {
     prof('guidePost', `Stub gornje vođice ${Math.round(D('gpost.w'))} mm`, 1, top - D('guide.drop') + D('guide.h') + D('gpost.embed'), null, 'dužina do vrha vođice sa ukopanim delom', 'Oslonac i vođenje');
   }
   buy('catch', 'Prihvatnik krila', 1, 'kom', 'Okov');
-  buy('stops', 'Mehanički graničnik hoda', 2, 'kom', 'Okov', false, 'kraj otvaranja i kraj zatvaranja');
+  buy('stops', 'Mehanički graničnik hoda', 2, 'kom', 'Okov', false, s.radius ? 'na krajevima šine' : 'kraj otvaranja i kraj zatvaranja');
   if (s.actuation === 'manual') {
     buy('handle', 'Ručka', 1, 'kom', 'Okov');
     buy('latch', 'Klizni zasun s pločicom', 1, 'kom', 'Okov');
     buy('latchReceiver', 'Prihvatna pločica zasuna s nosačem', 1, 'kom', 'Okov');
   } else {
-    const rl = s.rackLength;
-    const pieces = Math.ceil(rl / 1000);
-    push({ key: 'rack', name: 'Zupčasta letva', qty: qtyOf('rack', pieces), unit: 'kom', shownMm: Math.round(rl), cutMm: null, buyMm: 1000, totalM: Math.round(rl / 10) / 100, make: 'kupovina', group: 'Pogon i automatika', confirm: true, note: `letva ${fmt(rl)} od komada po 1 m (nabavna dužina po kompletu); dužina se zadaje, ne računa se iz širine krila` });
+    const segs = r.radiusPanels ? r.radiusPanels.starts.map(() => Math.max(0, r.radiusPanels!.width - 20)) : null;
+    const rl = segs ? segs.reduce((a, b) => a + b, 0) : s.rackLength;
+    const pieces = segs ? segs.reduce((a, b) => a + Math.ceil(b / 1000), 0) : Math.ceil(rl / 1000);
+    push({ key: 'rack', name: 'Zupčasta letva', qty: qtyOf('rack', pieces), unit: 'kom', shownMm: Math.round(rl), cutMm: null, buyMm: 1000, totalM: Math.round(rl / 10) / 100, make: 'kupovina', group: 'Pogon i automatika', confirm: true, note: segs ? `po platnu ${fmt(segs[0])} (${segs.length} platna), od komada po 1 m; letva na svakom platnu posebno` : `letva ${fmt(rl)} od komada po 1 m (nabavna dužina po kompletu); dužina se zadaje, ne računa se iz širine krila` });
     buy('rackMounts', 'Nosač letve', r.rack?.mounts.length ?? 0, 'kom', 'Pogon i automatika', true);
     buy('motor', 'Motor sa centralom i pogonskim zupčanikom', 1, 'set', 'Pogon i automatika', true, 'komplet: zupčanik, centrala i aktivatori dolaze uz motor');
     buy('motorPlate', 'Ploča motora / ankeri', 1, 'set', 'Pogon i automatika', true);
@@ -679,7 +739,7 @@ export function slidingBom(r: SlidingResult): SlidingBomItem[] {
 
 /** Prednja ivica krila u svetu projekta: otvaranje udesno — od levog kraja otvora, ulevo — preslikano oko desnog. */
 /** Naziv varijante iz oslonca i pogona (npr. „Samonoseća · motorna“). */
-export const variantTitle = (s: Pick<SlidingSpec, 'support' | 'actuation'>): string => `${SUPPORT_LABELS[s.support]} · ${ACTUATION_LABELS[s.actuation].toLowerCase()}`;
+export const variantTitle = (s: Pick<SlidingSpec, 'support' | 'actuation'> & { radius?: RadiusSpec }): string => `${s.radius && s.support === 'ground_rail' ? 'Radijus na šini' : SUPPORT_LABELS[s.support]} · ${ACTUATION_LABELS[s.actuation].toLowerCase()}`;
 
 export function localToWorld(x: number, opening: 'left' | 'right', clearStart: number, clearEnd: number): number {
   return opening === 'left' ? clearEnd - x : clearStart + x;

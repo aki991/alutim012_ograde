@@ -6,6 +6,7 @@ import { leafSeed } from '../models/leafSeed';
 import { sheetAreaMm2, type CustomModel, type CustomPart } from '../models/custom';
 import type { GateType, Material } from '../models/types';
 import { resolveSliding, slidingBom, specFromPreset, type SlidingPresetId } from './slidingAssembly';
+import { defaultRadius } from './radiusGate';
 
 /** red sastavnice osnovne kapije (samo za prikaz): sve što se koristi za kapiju */
 export interface BomRow { key: string; name: string; material: string; group: string; qty: string; length?: string }
@@ -37,10 +38,10 @@ const hwRow = (materials: Material[], role: PairRole, name: string, group: strin
 };
 
 /** Sastavnica osnovne kapije: delovi crteža i sav okov. Samo za prikaz (osnovne kapije se ne menjaju). */
-export function basicGateRows(kind: GateType | SlidingPresetId, fenceId: string, list: readonly CustomModel[] | undefined, materials: Material[]): BomRow[] {
-  if (kind === 'klizna_sina_rucna' || kind === 'samonoseca_rucna' || kind === 'sliding') {
-    const d = specFromPreset(kind === 'sliding' ? 'klizna_sina_rucna' : kind);
-    const res = resolveSliding(d.spec, d.frameWidth, d.frameHeight);
+export function basicGateRows(kind: GateType | SlidingPresetId | 'radius', fenceId: string, list: readonly CustomModel[] | undefined, materials: Material[]): BomRow[] {
+  if (kind === 'klizna_sina_rucna' || kind === 'samonoseca_rucna' || kind === 'sliding' || kind === 'radius') {
+    const d = specFromPreset(kind === 'sliding' || kind === 'radius' ? 'klizna_sina_rucna' : kind);
+    const res = resolveSliding(kind === 'radius' ? { ...d.spec, radius: defaultRadius(d.frameWidth) } : d.spec, d.frameWidth, d.frameHeight);
     return slidingBom(res).filter((b) => !(b.kit && !b.note)).map((b) => ({
       key: b.key, name: b.name, material: b.note ?? '—', group: b.group,
       qty: `${fmt(b.unit === 'par' ? b.qty * 2 : b.qty)} ${b.unit === 'par' ? 'kom' : b.unit}`, length: b.cutMm ? `${Math.round(b.cutMm)} mm` : b.shownMm ? `${Math.round(b.shownMm)} mm` : undefined,

@@ -11,6 +11,7 @@ import { applyPostType, setOuterWidth } from '../../domain/geometry/operations';
 import { postHalfSum } from '../../domain/geometry/layout';
 import { gateClearWidth, gateFieldsFromModel, gateModelsFor } from '../../domain/gates/gateModels';
 import { specFromPreset, type SlidingPresetId } from '../../domain/gates/slidingAssembly';
+import { defaultRadius } from '../../domain/gates/radiusGate';
 import type { CustomModel } from '../../domain/models/custom';
 import type { FenceModelId, Gate, GateType, PostType, Project } from '../../domain/models/types';
 import type { DragSource } from '../../hooks/useDragController';
@@ -145,15 +146,16 @@ export function GateModelThumb({ model, size }: { model: CustomModel; size?: { w
 }
 
 /** Sličica klizne kapije (sklop iz polaznih mera varijante), isti crtež kao u 2D prikazu. */
-export function SlidingThumb({ preset, model, size }: { preset: SlidingPresetId; size?: { width: number; height: number }; /** model ograde koji je krilo kapije (kao u projektu); bez njega se crta polazno krilo sklopa */ model?: FenceModelId }) {
+export function SlidingThumb({ preset, model, size, radius }: { preset: SlidingPresetId; size?: { width: number; height: number }; /** model ograde koji je krilo kapije (kao u projektu); bez njega se crta polazno krilo sklopa */ model?: FenceModelId; /** radijus klizna kapija (platna i šina sa lukom) */ radius?: boolean }) {
   const mini = useMini(() => {
     const d = specFromPreset(preset);
     // kapija u projektu: krilo je izabrani model ograde, a sklop daje klizni okov (isto kao pri dodavanju)
-    const spec = model ? { ...d.spec, drawnLeaf: true, heightTotal: true } : d.spec;
+    const spec0 = model ? { ...d.spec, drawnLeaf: true, heightTotal: true } : d.spec;
+    const spec = radius ? { ...spec0, radius: defaultRadius(d.frameWidth) } : spec0;
     const g = createGate('sliding', { sliding: spec, heightMm: d.frameHeight + d.spec.frameBottomY, opening: 'right', automation: spec.actuation === 'motor', ...(model ? { infillModelId: model } : {}) });
     const p = createProject('m', [g]);
     return setOuterWidth(p, g.id, d.frameWidth + 2 * postHalfSum(p, 0));
-  }, `sl-${preset}-${model ?? ''}`);
+  }, `sl-${preset}-${model ?? ''}-${radius ? 'r' : ''}`);
   return <MiniThumb project={mini} grey={model ? isLightColor(FENCE_MODELS[model].defaultColor) : false} {...size} />;
 }
 
@@ -164,11 +166,14 @@ const GATE_CARDS: { id: string; type: GateType; title: string; subtitle: string 
   { id: 'double', type: 'double', title: GATE_LABELS.double, subtitle: 'Dva krila' },
 ];
 
-/** klizne kapije: dve kartice, svaka sa izborom ručna / motorna */
-const SLIDING_CARDS: { id: string; title: string; subtitle: string; thumb: SlidingPresetId; manual: SlidingPresetId; motor: SlidingPresetId }[] = [
+/** klizne kapije: tri kartice, svaka sa izborom ručna / motorna (radijus klizna je klizna na šini sa platnima i lukom šine) */
+export const SLIDING_CARDS: { id: string; title: string; subtitle: string; thumb: SlidingPresetId; manual: SlidingPresetId; motor: SlidingPresetId; radius?: boolean }[] = [
   { id: 'sliding', title: 'Klizna kapija', subtitle: 'Klizi po šini u podu', thumb: 'klizna_sina_rucna', manual: 'klizna_sina_rucna', motor: 'klizna_sina_motorna' },
   { id: 'sliding-self', title: 'Samostojeća klizna kapija', subtitle: 'Samonoseća, kolica i rep, bez šine', thumb: 'samonoseca_rucna', manual: 'samonoseca_rucna', motor: 'samonoseca_motorna' },
+  { id: 'sliding-radius', title: 'Radijus klizna kapija', subtitle: 'Platna na šarkama, šina skreće u luk', thumb: 'klizna_sina_rucna', manual: 'klizna_sina_rucna', motor: 'klizna_sina_motorna', radius: true },
 ];
+/** ključ sakrivene osnovne klizne kapije (Modeli kapija → Obriši iz biblioteke) */
+export const slidingHiddenKey = (preset: SlidingPresetId, radius?: boolean): string => (radius ? `gate:radius:${preset}` : `gate:slide:${preset}`);
 
 /**
  * Katalog elemenata izabranog modela. Prvi red: platno bez stubova, platno sa stubovima, pešačka, jednokrilna, dvokrilna, klizna i samostojeća klizna kapija (klizne sa izborom
@@ -193,12 +198,12 @@ export function Catalog({ onBeginDrag }: { onBeginDrag: (source: DragSource, e: 
     else st.setActiveModel(m);
   };
   const applyPost = (type: PostType) => mutate((p) => applyPostType(p, type, selection?.type === 'post' ? selection.id : undefined));
-  const visiblePreset = (id: SlidingPresetId) => !hidden?.includes(`gate:slide:${id}`);
+  const visiblePreset = (id: SlidingPresetId, radius?: boolean) => !hidden?.includes(slidingHiddenKey(id, radius));
   // moji modeli kapija nacrtani od izabrane ograde: padajući meni uz osnovnu kapiju; podrazumevana je unapred izabrana
   const customModels = useAppStore((s) => s.settings.customModels);
   const [gatePick, setGatePick] = useState<Record<string, string>>({});
-  const gateSelector = (cardId: string, type: GateType, support?: 'ground_rail' | 'cantilever') => {
-    const mine = gateModelsFor(customModels, type, model, support);
+  const gateSelector = (cardId: string, type: GateType, support?: 'ground_rail' | 'cantilever', radius?: boolean) => {
+    const mine = gateModelsFor(customModels, type, model, support, radius);
     if (!mine.length) return { chosen: null as string | null, selector: undefined };
     const value = gatePick[cardId] ?? mine.find((m) => m.gateDefault)?.id ?? '';
     const chosen = mine.some((m) => m.id === value) ? value : '';
@@ -250,13 +255,14 @@ ${GATE_DEFAULT_WIDTH[g.type]} × ${DEFAULT_GATE_HEIGHT_MM} mm`} thumb={<ElementT
                 onAdd={() => addElement(spec)} onDragStart={startDrag(spec, g.title)} />
             );
           })}
-          {!terrace && SLIDING_CARDS.filter((c) => visiblePreset(c.manual) || visiblePreset(c.motor)).map((c) => {
-            const { chosen, selector } = gateSelector(c.id, 'sliding', c.id === 'sliding' ? 'ground_rail' : 'cantilever');
+          {!terrace && SLIDING_CARDS.filter((c) => visiblePreset(c.manual, c.radius) || visiblePreset(c.motor, c.radius)).map((c) => {
+            const { chosen, selector } = gateSelector(c.id, 'sliding', c.id === 'sliding-self' ? 'cantilever' : 'ground_rail', c.id === 'sliding-self' ? undefined : !!c.radius);
+            const tid = (p: SlidingPresetId) => (c.radius ? `cat-radius-${p}-add` : `cat-sliding-${p}-add`);
             return (
-            <CatalogCard key={c.id} testId={`cat-gate-${c.id}`} selector={selector} title={c.title} subtitle={c.subtitle} thumb={<SlidingThumb preset={c.thumb} model={model} />}
+            <CatalogCard key={c.id} testId={`cat-gate-${c.id}`} selector={selector} title={c.title} subtitle={c.subtitle} thumb={<SlidingThumb preset={c.thumb} model={model} radius={c.radius} />}
               choices={chosen ? [{ label: 'Dodaj', testId: `cat-sliding-${c.id}-model-add`, onAdd: () => useAppStore.getState().addGateFromModel(chosen) }] : [
-                ...(visiblePreset(c.manual) ? [{ label: 'Ručna', testId: `cat-sliding-${c.manual}-add`, onAdd: () => useAppStore.getState().addSlidingGate({ preset: c.manual }) }] : []),
-                ...(visiblePreset(c.motor) ? [{ label: 'Motorna', testId: `cat-sliding-${c.motor}-add`, onAdd: () => useAppStore.getState().addSlidingGate({ preset: c.motor }) }] : []),
+                ...(visiblePreset(c.manual, c.radius) ? [{ label: 'Ručna', testId: tid(c.manual), onAdd: () => useAppStore.getState().addSlidingGate({ preset: c.manual, radius: c.radius }) }] : []),
+                ...(visiblePreset(c.motor, c.radius) ? [{ label: 'Motorna', testId: tid(c.motor), onAdd: () => useAppStore.getState().addSlidingGate({ preset: c.motor, radius: c.radius }) }] : []),
               ]} />
             );
           })}

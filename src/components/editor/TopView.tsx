@@ -7,6 +7,22 @@ import type { Project } from '../../domain/models/types';
 import { fmtMm } from '../../utils/units';
 import { itemLabel, itemNumber } from '../../utils/labels';
 import { SvgDefs } from '../fences/InfillArt';
+import { placeSliding } from '../../domain/gates/slidingLayout';
+import { panelPoses, railPoints, type PanelPose, type RailLayout } from '../../domain/gates/radiusGate';
+import type { Gate } from '../../domain/models/types';
+
+/** odmak ravni kliznog krila od ose ograde u osnovi (mm, ka dvorištu) */
+const SLIDE_PLAN_OFFSET = 90;
+
+/** Radijus klizna kapija u osnovi: šina (pravi deo i luk) i platna u otvorenom položaju, u lokalnim merama elementa (X duž ose, Y ka dvorištu). */
+function radiusPlan(it: Gate, li: LaidOutItem): { rail: RailLayout; open: PanelPose[]; toTop: (x: number, z: number) => [number, number] } | null {
+  if (!it.sliding?.radius || it.sliding.support !== 'ground_rail') return null;
+  const pl = placeSliding(it, li);
+  if (!pl?.res.radiusRail) return null;
+  const a = li.clearStart - li.axisStart; const b = li.clearEnd - li.axisStart;
+  const toTop = (x: number, z: number): [number, number] => [it.opening === 'left' ? b - x : a + x, SLIDE_PLAN_OFFSET + z];
+  return { rail: pl.res.radiusRail, open: panelPoses(it.sliding.radius, pl.res.W, pl.res.radiusRail, pl.res.spec.travel), toTop };
+}
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 /** širina stepenica u osnovi (samo za crtež; stvarna širina stepenica nije deo ograde) */
@@ -41,7 +57,10 @@ function drawingPoints(project: Project, plan: Plan): Pt[] {
     if (it.kind !== 'gate' || !pi) return;
     const a = li.clearStart - li.axisStart;
     const b = li.clearEnd - li.axisStart;
-    if (it.gateType === 'sliding') {
+    const rp = it.gateType === 'sliding' ? radiusPlan(it, li) : null;
+    if (rp) {
+      for (const q of [...railPoints(rp.rail, 200), ...rp.open.flatMap((p) => [p.front, p.back])]) { const [x, y] = rp.toTop(q.x, q.z); pts.push(world(pi.start, pi.heading, x, y + 60)); }
+    } else if (it.gateType === 'sliding') {
       const [s0, s1] = it.opening === 'right' ? [b, b + li.clearWidth] : [a - li.clearWidth, a];
       for (const al of [s0, s1]) for (const sd of [0, 160]) pts.push(world(pi.start, pi.heading, al, sd));
     } else {
@@ -161,7 +180,19 @@ export function TopView({ project, scale, selectedId, selectedPostId, onSelect, 
                   {it.kind === 'gate' && <line x1={a} y1={0} x2={b} y2={0} stroke="#1f2933" strokeWidth={0.8 * px} strokeDasharray={`${4 * px} ${3 * px}`} />}
                 </>
               )}
-              {it.kind === 'gate' && it.gateType === 'sliding' && (
+              {it.kind === 'gate' && it.gateType === 'sliding' && radiusPlan(it, li) && (() => {
+                const rp = radiusPlan(it, li)!;
+                const line = (pts: { x: number; z: number }[]) => pts.map((q) => rp.toTop(q.x, q.z).join(',')).join(' ');
+                return (
+                  <g data-testid="radius-plan">
+                    {/* šina: pravi deo i luk ka dvorištu */}
+                    <polyline points={line(railPoints(rp.rail))} fill="none" stroke="#64748b" strokeWidth={2 * px} strokeLinejoin="round" />
+                    {/* platna u otvorenom položaju */}
+                    {rp.open.map((p, i) => { const [x1, y1] = rp.toTop(p.front.x, p.front.z); const [x2, y2] = rp.toTop(p.back.x, p.back.z); return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#d71920" strokeWidth={3 * px} strokeDasharray={`${8 * px} ${4 * px}`} />; })}
+                  </g>
+                );
+              })()}
+              {it.kind === 'gate' && it.gateType === 'sliding' && !radiusPlan(it, li) && (
                 <g>
                   <rect x={it.opening === 'right' ? b : a - li.clearWidth} y={90 - th / 2} width={li.clearWidth} height={th} fill="none" stroke="#64748b" strokeWidth={1.2 * px} strokeDasharray={`${8 * px} ${6 * px}`} />
                   <line x1={(a + b) / 2} y1={90 + th / 2} x2={it.opening === 'right' ? b + li.clearWidth * 0.8 : a - li.clearWidth * 0.8} y2={90 + th / 2} stroke="#d71920" strokeWidth={1.8 * px} markerEnd="url(#arrow-end)" />

@@ -5,7 +5,7 @@ import { resolveSliding, slidingBom, type CheckLevel, type SlidingActuation, typ
 import { isPartOn, partDef, partsFor, PART_GROUP_LABELS, type PartGroup } from '../../domain/gates/slidingParts';
 import { useAppStore } from '../../store/useAppStore';
 import { NumInput } from '../forms/NumInput';
-import { SlidingPartBody, withPartOn } from './SlidingForm';
+import { RadiusFields, SlidingPartBody, withPartOn } from './SlidingForm';
 
 const LEVEL_TONE: Record<CheckLevel, string> = { ok: 'text-emerald-700', warn: 'text-amber-800', error: 'text-[#b42318]', pending: 'text-slate-600' };
 const LEVEL_ICON = { ok: CheckCircle2, warn: AlertTriangle, error: AlertTriangle, pending: Clock } as const;
@@ -19,7 +19,7 @@ function Seg<T extends string>({ value, options, onChange, testId }: { value: T;
 
 /** Dugmad za postavljanje kliznog okova na kapiju: postavljen deo se bira, nepostavljen se postavlja klikom. */
 export function SlidingPartButtons({ spec, selected, onSpec, onSelect }: { spec: SlidingSpec; selected: string | null; onSpec: (p: Partial<SlidingSpec>) => void; onSelect: (k: string | null) => void }) {
-  const parts = partsFor(spec.support, spec.actuation).filter((p) => !p.leaf);
+  const parts = partsFor(spec.support, spec.actuation, !!spec.radius).filter((p) => !p.leaf);
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid="sliding-part-buttons">
       {parts.map((p) => {
@@ -48,11 +48,11 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
   const bom = useMemo(() => slidingBom(res), [res]);
   const sel = selected ? partDef(selected) : undefined;
   const groups: PartGroup[] = ['oslonac', 'vodjenje', 'pogon'];
-  const placed = partsFor(spec.support, spec.actuation).filter((p) => !p.leaf && isPartOn(spec, p.key));
+  const placed = partsFor(spec.support, spec.actuation, !!spec.radius).filter((p) => !p.leaf && isPartOn(spec, p.key));
   const checks = res.checks.filter((c) => c.key !== 'passage' && c.key !== 'side');
   return (
     <div className="space-y-2.5 mb-4" data-testid="sliding-designer-panel">
-      <h2 className="font-bold text-[15px]">Klizna kapija</h2>
+      <h2 className="font-bold text-[15px]">{spec.radius ? 'Radijus klizna kapija' : 'Klizna kapija'}</h2>
       {sel ? (
         <div className="rounded-lg border border-brand-red p-2.5" data-testid="sliding-designer-part">
           <div className="flex items-center gap-2 mb-1.5">
@@ -63,9 +63,13 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
         </div>
       ) : (
         <>
-          <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
-            <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
-          </div>
+          {spec.radius ? (
+            <div className="text-[13px]" data-testid="sl-support-radius">Oslonac: <b>na donjoj šini koja se lomi u luk</b></div>
+          ) : (
+            <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
+              <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
+            </div>
+          )}
           <div className="grid gap-1 text-[13px]"><span>Pogon</span>
             <Seg<SlidingActuation> testId="sl-actuation" value={spec.actuation} options={[['manual', 'Ručna'], ['motor', 'Motorna']]} onChange={(v) => onSpec({ actuation: v })} />
           </div>
@@ -77,10 +81,14 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
             <span>Rezerva za provere</span>
             <NumInput value={spec.reserve} testId="sl-reserve" ariaLabel="Rezerva za provere" onCommit={(v) => onSpec({ reserve: v ?? 0 })} />
           </div>
+          {spec.radius && spec.support === 'ground_rail' && (
+            <RadiusFields radius={spec.radius} W={W} leafH={leafH} onChange={(r) => onSpec({ radius: r })}
+              issues={(field) => res.checks.filter((c) => c.field === field && c.level !== 'ok' && c.level !== 'pending').map((c) => <div key={c.key} className={`text-[11.5px] ${LEVEL_TONE[c.level]}`}>{c.msg}</div>)} />
+          )}
           <div>
             <div className="text-[12px] font-bold uppercase text-muted mb-1">Postavi na kapiju</div>
             {groups.map((g) => {
-              const list = partsFor(spec.support, spec.actuation).filter((p) => !p.leaf && p.group === g);
+              const list = partsFor(spec.support, spec.actuation, !!spec.radius).filter((p) => !p.leaf && p.group === g);
               if (!list.length) return null;
               return (
                 <div key={g} className="mb-1.5">

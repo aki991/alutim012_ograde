@@ -1,5 +1,6 @@
 import type { Gate, Mm, OpeningSide, SwingDirection } from '../models/types';
 import { travelOf } from '../gates/slidingAssembly';
+import { panelWidths } from '../gates/radiusGate';
 import { resolveGate } from '../gates/design';
 
 /**
@@ -99,6 +100,16 @@ export function gateLeafPoses(g: Gate, clearStart: Mm, clearEnd: Mm, open: numbe
   const left = g.opening === 'left';
   const gh = g.design ? resolveGate(g, clear).values.gH?.v ?? 0 : 0;
   return [{ pivotX: left ? clearStart + gh : clearEnd - gh, extendDir: left ? 1 : -1, widthMm: gateSpecWidth(g, clear), rotationY: swingAngle(o, g.opening, g.swing), slideX: 0 }];
+}
+
+/**
+ * Širine krila za krojnu listu i sastavnicu kad kapija ima više krila: dvokrilna (dva krila) i radijus klizna (svako platno je krilo
+ * modela). Ostale kapije: undefined (jedno krilo širine kapije).
+ */
+export function leafWidthsForSpec(g: Gate, clearStart: Mm, clearEnd: Mm): Mm[] | undefined {
+  if (g.gateType === 'double') return gateLeafPoses(g, clearStart, clearEnd, 1).map((q) => q.widthMm);
+  if (g.gateType === 'sliding' && g.sliding?.radius && g.sliding.support === 'ground_rail') return panelWidths(g.sliding.radius, Math.max(0, clearEnd - clearStart));
+  return undefined;
 }
 
 /** Da li je zadat raspoloživ prostor za povlačenje klizne kapije dovoljan. known=false: prostor nije zadat. */

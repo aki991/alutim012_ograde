@@ -43,6 +43,8 @@ export interface PartDef {
   leaf?: boolean;
   /** kratak naziv dugmeta za postavljanje dela u crtanju modela */
   button?: string;
+  /** samo radijus klizna kapija (true) ili samo obična klizna (false); bez vrednosti obe */
+  radius?: boolean;
 }
 
 export const PART_DEFS: PartDef[] = [
@@ -68,6 +70,10 @@ export const PART_DEFS: PartDef[] = [
     { key: 'wheel.count', label: 'Broj točkića', def: 2, unit: 'kom', min: 1 },
     { key: 'wheel.gap', label: 'Razmak između točkića (osa–osa)', def: (s, _fh, W) => (s.manual.wheel2 ?? W - Math.round(W * 0.14)) - (s.manual.wheel1 ?? Math.round(W * 0.14)), min: 0 },
     { key: 'wheel.bracket', label: 'Širina nosača točkića', def: 90, min: 5 },
+  ] },
+  { key: 'hinges', label: 'Šarke između platana', button: 'Šarke', group: 'oslonac', support: 'ground_rail', radius: true, comps: ['hinges'], bom: ['hinges'], dims: [
+    { key: 'hinge.d', label: 'Prečnik šarke', def: 22, min: 5 },
+    { key: 'hinge.h', label: 'Visina šarke', def: 110, min: 10 },
   ] },
   { key: 'rail', label: 'Podna šina', button: 'Šina', group: 'oslonac', support: 'ground_rail', comps: ['rail'], bom: ['rail'], pos: ['railStart', 'railLength'], dims: [
     { key: 'rail.h', label: 'Visina šine iznad tla', def: 20, min: 2 },
@@ -128,7 +134,7 @@ export const PART_DEFS: PartDef[] = [
     { key: 'catch.h', label: 'Visina prihvatnika', def: 120, min: 5 },
     { key: 'catch.drop', label: 'Donja ivica ispod vrha krila', def: 260, min: 0 },
   ] },
-  { key: 'stop', label: 'Mehanički graničnik', button: 'Graničnik', group: 'vodjenje', comps: ['stop'], bom: ['stops'], pos: ['stop'], dims: [
+  { key: 'stop', label: 'Mehanički graničnik', button: 'Graničnik', group: 'vodjenje', radius: false, comps: ['stop'], bom: ['stops'], pos: ['stop'], dims: [
     { key: 'stop.w', label: 'Širina graničnika', def: 90, min: 5 },
     { key: 'stop.h', label: 'Visina graničnika', def: 155, min: 5 },
   ] },
@@ -171,8 +177,11 @@ export const PART_DEFS: PartDef[] = [
 ];
 
 /** delovi koji postoje za oslonac i pogon kapije */
-export const partsFor = (support: SlidingSupport, actuation: SlidingActuation): PartDef[] =>
-  PART_DEFS.filter((p) => (!p.support || p.support === support) && (!p.actuation || p.actuation === actuation));
+export const partsFor = (support: SlidingSupport, actuation: SlidingActuation, radius = false): PartDef[] =>
+  PART_DEFS.filter((p) => (!p.support || p.support === support) && (!p.actuation || p.actuation === actuation) && (p.radius === undefined || p.radius === (radius && support === 'ground_rail')))
+    // radijus kapija: točkići su po dva na svakom platnu, a dužina šine se računa iz loma i luka
+    .map((p) => (radius && support === 'ground_rail' && p.key === 'wheels' ? { ...p, pos: [], dims: p.dims.filter((d) => d.key !== 'wheel.count' && d.key !== 'wheel.gap') }
+      : radius && support === 'ground_rail' && p.key === 'rail' ? { ...p, pos: ['railStart' as PosKey], bom: ['rail', 'railArc', 'railTail'] } : p));
 
 const DEF_INDEX: Record<string, DimDef> = Object.fromEntries(PART_DEFS.flatMap((p) => p.dims.map((d) => [d.key, d])));
 export const dimDef = (key: string): DimDef | undefined => DEF_INDEX[key];
@@ -186,7 +195,7 @@ export const MATERIAL_TO_DIMS: Record<string, Record<string, string>> = {
 };
 
 export const compPart = (compKey: string): string | undefined => COMP_PART[compKey];
-export const bomPart = (bomKey: string): string | undefined => BOM_PART[bomKey] ?? (bomKey.startsWith('tail-brace-') ? 'tail' : undefined);
+export const bomPart = (bomKey: string): string | undefined => BOM_PART[bomKey] ?? (bomKey.startsWith('tail-brace-') ? 'tail' : bomKey === 'railArc' || bomKey === 'railTail' ? 'rail' : undefined);
 export const partDef = (key: string): PartDef | undefined => PART_DEFS.find((p) => p.key === key);
 
 /**

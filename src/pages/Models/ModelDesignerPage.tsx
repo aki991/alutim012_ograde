@@ -25,11 +25,13 @@ import { closingPostOffset, type SlidingSpec } from '../../domain/gates/slidingA
 import { placeSliding } from '../../domain/gates/slidingLayout';
 import { compPart, partDef } from '../../domain/gates/slidingParts';
 import { createGate } from '../../domain/models/factories';
-import { defaultGateConfig, GATE_TYPE_LABELS } from '../../domain/gates/gateModels';
+import { defaultGateConfig, gateClearWidth, GATE_TYPE_LABELS } from '../../domain/gates/gateModels';
+import { panelStarts, panelWidthOf } from '../../domain/gates/radiusGate';
 import { AlertTriangle, ArrowLeft, Info, Copy, Download, FileText, Link2, MousePointer2, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Redo2, Rows3, Search, Trash2, Undo2, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Designer2D } from '../../components/designer/Designer2D';
+import { PartSvg } from '../../components/designer/PartsSvg';
 import { GuideSection } from '../../components/designer/GuideSection';
 import { SideSection } from '../../components/designer/SideSection';
 import { ProfileCutPanel } from '../../components/designer/ProfileCutPanel';
@@ -525,8 +527,14 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
   const [hwSel, setHwSel] = useState<string | null>(null);
   useEffect(() => { if (hwSel) { setPropertyTab('part'); setPropertiesOpen(true); } }, [hwSel]);
   const slSpec = model.kind === 'gate' && model.gate?.gateType === 'sliding' ? model.gate.sliding : undefined;
+  // radijus klizna kapija: crtež modela je jedno platno, a kapija ima više istih platana (širina kapije je ukupna širina, gate.clearWidthMm);
+  // ostala platna se prikazuju kao kopije crteža na svojim mestima
+  const radSpec = slSpec?.radius && slSpec.support === 'ground_rail' ? slSpec.radius : null;
+  const gW = radSpec ? gateClearWidth(model) : model.widthMm;
+  // kopije samo kad je crtež zaista jedno platno (stariji crtež preko cele širine se prikazuje kakav je)
+  const panelCopies = useMemo(() => (radSpec && Math.abs(panelWidthOf(radSpec, gW) - model.widthMm) < 1 ? panelStarts(radSpec, gW).slice(1) : []), [radSpec, gW, model.widthMm]);
   const slGate = useMemo(() => (slSpec ? { ...createGate('sliding', { sliding: { ...slSpec, drawnLeaf: true }, heightMm: model.heightMm + slSpec.frameBottomY, opening: model.gate?.opening ?? 'right', color: model.color }), id: model.id } : null), [slSpec, model.heightMm, model.gate?.opening, model.color, model.id]);
-  const slPlaced = useMemo(() => (slGate ? placeSliding(slGate, { clearStart: 0, clearEnd: model.widthMm, clearWidth: model.widthMm }) : null), [slGate, model.widthMm]);
+  const slPlaced = useMemo(() => (slGate ? placeSliding(slGate, { clearStart: 0, clearEnd: gW, clearWidth: gW }) : null), [slGate, gW]);
   const slBounds = useMemo(() => (slPlaced && slSpec ? { x0: slPlaced.minX, y0: -slSpec.frameBottomY - 320, x1: slPlaced.maxX, y1: model.heightMm + 160 } : null), [slPlaced, slSpec, model.heightMm]);
   // stubovi uz kapiju (obavezni): kapija se uvek crta između dva stuba. Mere (debljina, visina) su iz „Mere kapije“ ili se zadaju ovde;
   // bez zadatih mera: širina 120 mm, visina = vrh kapije od poda + 50 mm (kao u projektu). Klizna kapija: stub zatvaranja je tamo gde su
@@ -613,7 +621,28 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
     cur[k] = { ...cur[k], ...patch };
     return m.gate ? { ...m, gate: { ...m.gate, posts: cur } } : m;
   });
-  const patchSliding = (p: Partial<SlidingSpec>) => change((m) => (m.gate?.sliding ? { ...m, gate: { ...m.gate, sliding: { ...m.gate.sliding, ...p } } } : m));
+  const patchSliding = (p: Partial<SlidingSpec>) => change((m) => {
+    if (!m.gate?.sliding) return m;
+    const next = { ...m, gate: { ...m.gate, sliding: { ...m.gate.sliding, ...p } } };
+    // radijus kapija: promena broja platana ili razmaka menja širinu platna, pa i crtež (jedno platno)
+    const r = next.gate.sliding.radius;
+    if (!r || next.gate.sliding.support !== 'ground_rail') return next;
+    const total = gateClearWidth(m);
+    const pw = Math.round(panelWidthOf(r, total) * 10) / 10;
+    if (Math.abs(pw - m.widthMm) < 0.5) return { ...next, gate: { ...next.gate, clearWidthMm: total } };
+    const resized = resizeWithFrame(next, pw, m.heightMm, materialsRef.current);
+    if ('error' in resized) { setNotice(resized.error); return m; }
+    return { ...resized, gate: { ...next.gate, clearWidthMm: total } };
+  });
+  /** radijus kapija: ukupna širina kapije; crtež (jedno platno) dobija širinu platna */
+  const resizeRadius = (total: number, h: number): boolean => {
+    const cur = modelRef.current; const r = cur.gate?.sliding?.radius;
+    if (!r || !cur.gate) return false;
+    const pw = Math.round(panelWidthOf(r, total) * 10) / 10;
+    const next = resizeWithFrame(cur, pw, h, materialsRef.current);
+    if ('error' in next) { setNotice(next.error); return false; }
+    return change(() => ({ ...next, gate: { ...cur.gate!, ...next.gate, clearWidthMm: total } }));
+  };
   const hwSelValid = hwSel && slSpec && partDef(hwSel) ? hwSel : null;
   const total = bom.reduce((s, l) => s + l.total, 0);
 
@@ -938,9 +967,14 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
             <ChoiceGroup label="Aktivno krilo (sa ulice)" value={activeSide} onChange={setActiveSide}
               options={[{ value: 'left', label: 'Levo', testId: 'designer-active-left' }, { value: 'right', label: 'Desno', testId: 'designer-active-right' }]} />
           </>
+        ) : radSpec ? (
+          <>
+            <Num label="Širina kapije" value={gW} min={600} max={20000} testId="designer-width" onChange={(v) => resizeRadius(Math.round(v), modelRef.current.heightMm)} />
+            <span className="text-[12.5px] text-muted" data-testid="designer-radius-panel">crtež = jedno platno: {Math.round(model.widthMm)} mm × {panelCopies.length + 1}</span>
+          </>
         ) : <Num label="Širina" value={model.widthMm} min={50} max={20000} testId="designer-width" onChange={(v) => resizeTo(Math.round(v), modelRef.current.heightMm)} />}
         {/* klizna kapija: visina je ukupna visina od tla (do vrha krila), isto kao ograda i stubovi; crtež je krilo, podignuto od tla */}
-        <Num label="Visina" value={model.heightMm + (slSpec?.frameBottomY ?? 0)} min={50 + (slSpec?.frameBottomY ?? 0)} max={6000} testId="designer-height" onChange={(v) => (pair ? setPair({ leftMm: pair.leftMm, rightMm: pair.rightMm }, Math.round(v)) : resizeTo(modelRef.current.widthMm, Math.round(v) - (modelRef.current.gate?.sliding?.frameBottomY ?? 0)))} />
+        <Num label="Visina" value={model.heightMm + (slSpec?.frameBottomY ?? 0)} min={50 + (slSpec?.frameBottomY ?? 0)} max={6000} testId="designer-height" onChange={(v) => (pair ? setPair({ leftMm: pair.leftMm, rightMm: pair.rightMm }, Math.round(v)) : radSpec ? resizeRadius(gW, Math.round(v) - (modelRef.current.gate?.sliding?.frameBottomY ?? 0)) : resizeTo(modelRef.current.widthMm, Math.round(v) - (modelRef.current.gate?.sliding?.frameBottomY ?? 0)))} />
         {posts && ([0, 1] as const).map((k) => (
           <span key={k} className="inline-flex items-center gap-1.5" data-testid={`designer-post-fields-${k ? 'right' : 'left'}`}>
             <span className="text-[12.5px] font-semibold">{k ? 'Desni' : 'Levi'} stub</span>
@@ -1098,8 +1132,13 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
             <Designer2D model={model} parts={parts} active={active} selectedIds={selectedIds} ortho={ortho} gridMm={grid} snapObjects={snapObjects}
               onSelect={(ids) => { setSelectedIds(ids); if (ids.length) setHwSel(null); }} placing={placingParts} onPlace={placeClip} showDims={showDims} viewShift={viewShift} fitTick={fitTick} onMoveEnd={finishMove}
               groundY={gateFloor} extraBounds={dBounds} onOverlayPick={(c, member) => { const k = compPart(c); if (k) { setHwSel(k); setSelectedIds([]); useAppStore.getState().setTailSel(model.id, k === 'tail' ? member ?? null : null); } }}
-              underlay={slGate || postsArt ? (px) => <>{postsArt}{slGate && <SlidingAssemblyArt gate={slGate} clearStart={0} clearEnd={model.widthMm} clearWidth={model.widthMm} floorY={slSpec!.frameBottomY} px={px} hex={colorHex(model.color)} noLeaf layer="back" testPct={0} onPartClick={() => undefined} highlight={hwSelValid ? partDef(hwSelValid)?.comps : undefined} />}</> : undefined}
-              overlay={slGate ? (px) => <SlidingAssemblyArt gate={slGate} clearStart={0} clearEnd={model.widthMm} clearWidth={model.widthMm} floorY={slSpec!.frameBottomY} px={px} hex={colorHex(model.color)} noLeaf layer="front" testPct={0} onPartClick={() => undefined} highlight={hwSelValid ? partDef(hwSelValid)?.comps : undefined} /> : pairArt ?? undefined}
+              underlay={slGate || postsArt ? (px) => <>{postsArt}{panelCopies.length > 0 && (
+                // radijus kapija: ostala platna (kopije crteža platna), samo za prikaz
+                <g transform="scale(1,-1)" pointerEvents="none" opacity={0.9} data-testid="designer-panel-copies">
+                  {panelCopies.map((off) => <g key={off} transform={`translate(${off} 0)`}>{parts.map((r) => <PartSvg key={r.part.id} part={r.part} shape={r.shape} hex={r.hex} />)}</g>)}
+                </g>
+              )}{slGate && <SlidingAssemblyArt gate={slGate} clearStart={0} clearEnd={gW} clearWidth={gW} floorY={slSpec!.frameBottomY} px={px} hex={colorHex(model.color)} noLeaf layer="back" testPct={0} onPartClick={() => undefined} highlight={hwSelValid ? partDef(hwSelValid)?.comps : undefined} />}</> : undefined}
+              overlay={slGate ? (px) => <SlidingAssemblyArt gate={slGate} clearStart={0} clearEnd={gW} clearWidth={gW} floorY={slSpec!.frameBottomY} px={px} hex={colorHex(model.color)} noLeaf layer="front" testPct={0} onPartClick={() => undefined} highlight={hwSelValid ? partDef(hwSelValid)?.comps : undefined} /> : pairArt ?? undefined}
               onAdd={(p0) => { const p1 = free ? p0 : restOnSurface(modelRef.current, p0, materialsRef.current); const p = layerRef.current === 'off' ? p1 : layerPart(modelRef.current, p1, layerRef.current, materialsRef.current); const next = { ...modelRef.current, parts: [...modelRef.current.parts, p] }; const fitted = !free && p.angleDeg === 0 ? attach(next, p.id, true) : null; if (change(() => fitted ?? next)) setSelectedId(p.id); }}
               onMoveStart={startMove}
               onResize={readOnly ? undefined : (part) => change((m) => ({ ...m, parts: m.parts.map((p) => p.id === part.id ? part : p) }))}
@@ -1108,7 +1147,7 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
           {view !== '2d' && view !== 'skica' && view !== 'presek' && (
             <div className={`min-h-0 ${view === 'split' ? 'border-t xl:border-t-0 xl:border-l border-line' : ''}`}>
               <Suspense fallback={<div className="h-full grid place-items-center text-muted text-sm">Učitavanje 3D prikaza…</div>}>
-                <Designer3D model={model} parts={parts} selectedId={selectedId ?? selectedIds[0] ?? null} sliding={slPlaced && slSpec ? { res: slPlaced.res, X: slPlaced.X, hex: colorHex(model.color), groundMm: slSpec.frameBottomY } : null} posts={posts} floorMm={gateFloor} postHex={colorHex(model.color)} />
+                <Designer3D model={model} parts={parts} copies={panelCopies} spanMm={radSpec ? gW : undefined} selectedId={selectedId ?? selectedIds[0] ?? null} sliding={slPlaced && slSpec ? { res: slPlaced.res, X: slPlaced.X, hex: colorHex(model.color), groundMm: slSpec.frameBottomY } : null} posts={posts} floorMm={gateFloor} postHex={colorHex(model.color)} />
               </Suspense>
             </div>
           )}
@@ -1139,7 +1178,7 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
             {!isTerrace && <p className="text-sm text-muted">Ram, ojačanje i pad dodaju se iz grupe „Konstrukcija“ iznad crteža.</p>}
           </div>
           <div hidden={propertyTab !== 'part'} data-testid="designer-part-panel">
-          {slSpec && (hwSelValid || (!sel && !multi.length)) && <SlidingDesignerPanel slideId={model.id} spec={slSpec} W={model.widthMm} leafH={model.heightMm} onSpec={patchSliding} selected={hwSelValid} onSelect={setHwSel} />}
+          {slSpec && (hwSelValid || (!sel && !multi.length)) && <SlidingDesignerPanel slideId={model.id} spec={slSpec} W={gW} leafH={model.heightMm} onSpec={patchSliding} selected={hwSelValid} onSelect={setHwSel} />}
           <h2 className="font-bold text-[15px] mb-1">Izabrani deo</h2>
           {!sel && !multi.length && <p className="text-sm text-muted mb-4" data-testid="designer-no-selection">Izaberite materijal levo i nacrtajte ga na polju, ili kliknite na nacrtani deo da ga izmenite. Ctrl + klik ili prevlačenje po praznom biraju više delova.</p>}
           {multi.length > 0 && (() => {

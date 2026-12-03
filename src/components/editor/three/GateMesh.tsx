@@ -15,6 +15,7 @@ import { SlidingParts3D } from '../../gates/SlidingParts3D';
 import { useViewStore } from '../../../store/useViewStore';
 import { GlbBoundary, GlbLeaf } from './GlbLeaf';
 import { PanelBody } from './PanelBody';
+import { RadiusGateMesh } from './RadiusGateMesh';
 import { customPartsFor, isCustomModel } from '../../../domain/models/customRegistry';
 import { zExtent, zExtentTop } from '../../../domain/models/custom';
 import { boxGeometry, darkMaterial, steelMaterial } from './materials';
@@ -52,7 +53,15 @@ function SwingZone({ pivotX, ext, width, angle, color }: { pivotX: number; ext: 
   );
 }
 
-export function GateMesh({ gate, li, showZones, postWidthMm = 0 }: { gate: Gate; li: LaidOutItem; showZones: boolean; /** najveća širina stuba u projektu (mm): klizno krilo prolazi iza stubova (strana dvorišta) */ postWidthMm?: number }) {
+type GateMeshProps = { gate: Gate; li: LaidOutItem; showZones: boolean; /** najveća širina stuba u projektu (mm): klizno krilo prolazi iza stubova (strana dvorišta) */ postWidthMm?: number };
+
+/** Kapija u 3D prikazu; radijus klizna kapija (platna na šini sa lukom) ima svoj prikaz. */
+export function GateMesh(props: GateMeshProps) {
+  const r = props.gate.sliding;
+  return r?.radius && r.support === 'ground_rail' ? <RadiusGateMesh {...props} /> : <SwingOrSlideMesh {...props} />;
+}
+
+function SwingOrSlideMesh({ gate, li, showZones, postWidthMm = 0 }: GateMeshProps) {
   const height = s(gate.heightMm);
   const sliding = gate.gateType === 'sliding';
   // klizna kapija kao sklop: krilo je model (podignut od tla za odstojanje donje ivice rama), okov dolazi iz sklopa
