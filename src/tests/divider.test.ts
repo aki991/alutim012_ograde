@@ -5,6 +5,7 @@ import { barGroup, barLayoutInfo, layoutBars } from '../domain/models/guides';
 import { leafSeed } from '../domain/models/leafSeed';
 import { findOverlaps } from '../domain/models/overlap';
 import { addDivider } from '../domain/models/reinforce';
+import { removeDividers } from '../domain/models/removeDivider';
 import { customPartRoles, registerCustomModels } from '../domain/models/customRegistry';
 import { partBounds } from '../domain/models/custom';
 import { materialShape } from '../domain/models/materialShape';
@@ -46,6 +47,12 @@ describe('dugme „Dodaj ojačanje“', () => {
     expect(us.length).toBe(4);
     expect(us.filter((p) => p.splitOf).length).toBe(2);
     expect(findOverlaps(r.model, MODEL_MATERIALS).map((o) => `${o.a.id}/${o.b.id}`)).toEqual([]);
+    // prečke uz cev su se razmakle: od cevi isto odstojanje kao prva prečka od vrha / dna ispune
+    const tb = partBounds(tube, materialShape(MODEL_MATERIALS.find((m) => m.id === tube.materialId)!));
+    const bb = r.model.parts.filter((p) => p.materialId === BAR).map((p) => partBounds(p, materialShape(MODEL_MATERIALS.find((m) => m.id === p.materialId)!)));
+    const before = barLayoutInfo(gate, gate.parts.find((p) => p.guides)!, MODEL_MATERIALS)!;
+    expect(tb.y0 - Math.max(...bb.filter((b) => b.y1 <= tb.y0 + 0.5).map((b) => b.y1))).toBeCloseTo(before.top, 0);
+    expect(Math.min(...bb.filter((b) => b.y0 >= tb.y1 - 0.5).map((b) => b.y0)) - tb.y1).toBeCloseTo(before.bottom, 0);
     // pomeranje ojačanja: rez prati cev; brisanje: U profili su opet celi
     const moved = settleModel({ ...r.model, parts: r.model.parts.map((p) => (p.id === 'div1' ? { ...p, y: p.y - 300 } : p)) }, MODEL_MATERIALS).model;
     const mt = moved.parts.find((p) => p.id === 'div1')!;
@@ -215,5 +222,26 @@ describe('kapija na veličini crteža', () => {
     const ev = evaluateItemSpec(customSpec(gate), { modelId: 'cm_gx' as never, widthMm: gate.widthMm, heightMm: gate.heightMm, axisMm: gate.widthMm, params: { barSizeMm: 0, gapMm: 0, frameMm: 0 } });
     const qty = ev.filter((e) => e.part.materialId === 'mat_ek_kv000007' && e.part.group === 'Profili ispune').reduce((a, e) => a + e.qty, 0);
     expect(qty).toBe(gate.parts.filter((p) => p.guides).length);
+  });
+
+  it('„Obriši ojačanje“: U profili se spajaju, a prečke popunjavaju mesto gde je bila cev', () => {
+    const gate = seedGate();
+    const r = addDivider(gate, MODEL_MATERIALS, { id: 'div1' });
+    if ('error' in r) throw new Error(r.error);
+    const withDiv = settleModel(r.model, MODEL_MATERIALS).model;
+    const back = removeDividers(withDiv, MODEL_MATERIALS);
+    expect(back.parts.some((p) => p.divider)).toBe(false);
+    expect(back.parts.filter((p) => p.materialId === U).length).toBe(2);
+    expect(findOverlaps(back, MODEL_MATERIALS).map((o) => `${o.a.id}/${o.b.id}`)).toEqual([]);
+    const bars = (m: CustomModel) => m.parts.filter((p) => p.materialId === BAR && p.guides).length;
+    expect(bars(back)).toBeGreaterThan(bars(withDiv));
+    expect(Math.abs(bars(back) - bars(gate))).toBeLessThanOrEqual(1);
+    // razmak između prečki je opet ujednačen (nema rupe gde je bila cev)
+    const b0 = back.parts.find((p) => p.materialId === BAR && p.guides)!;
+    const info = barLayoutInfo(back, b0, MODEL_MATERIALS)!;
+    const ys = back.parts.filter((p) => p.materialId === BAR && p.guides).map((p) => p.y).sort((a, b) => a - b);
+    const steps = ys.slice(1).map((y, i) => y - ys[i]);
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(2);
+    expect(info.count).toBe(bars(back));
   });
 });

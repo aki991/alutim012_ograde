@@ -1,5 +1,5 @@
 import { partBounds, type CustomModel, type CustomPart } from './custom';
-import { shapeLookup } from './guides';
+import { barLayoutInfo, shapeLookup } from './guides';
 import { innerRegion } from './reinforce';
 import { capOn, capsOver, layoutVBars, vBarGroup, vLayoutInfo } from './vbars';
 import type { Material } from './types';
@@ -177,6 +177,27 @@ export function refillVBars(original: CustomModel, scaled: CustomModel, material
  * ivicu. Nagnute lamele koje se uvlače jedna u drugu (negativan razmak) ostaju uvučene za isto.
  */
 export function planPattern(original: CustomModel, heightMm: number, materials: Material[], fill?: SlatOverride): PatternPlan | null {
+  const src = patternSource(original, materials);
+  if (!src) return null;
+  const { cands, n, g, lowFrame, topFrame, H0 } = src;
+  const edge = (v: number) => Math.min(Math.max(0, v), Math.max(0, g));
+  // odstojanja od dna i vrha koja je radnik zadao važe tačno; ostala ostaju kao na crtežu (najviše koliko i razmak)
+  const e0 = fill?.bottomMm !== undefined ? Math.max(0, fill.bottomMm) : edge(cands[0].y0 - lowFrame);
+  const e1 = fill?.topMm !== undefined ? Math.max(0, fill.topMm) : edge(topFrame - cands[n - 1].y1);
+  const yBot = lowFrame; const yTop = topFrame + (heightMm - H0);
+  // željeni razmak: zadat ručno ili sa crteža
+  const best = fitPattern(src, yTop - yBot - e0 - e1, fill?.hGapMm !== undefined ? fill.hGapMm : g);
+  return best && { cands: cands.map((c) => ({ p: c.p, y0: c.y0, y1: c.y1 })), k: src.k, t: best.t, gap: best.gap, yBot, e0, e1, hOf: src.hOf };
+}
+
+interface PatternSource {
+  cands: { p: CustomPart; y0: number; y1: number; sig: string }[];
+  n: number; k: number; g: number; lowFrame: number; topFrame: number; H0: number;
+  hOf: (t: number) => number;
+}
+
+/** niz prečki na crtežu: prečke odozdo nagore, najmanji niz od k vrsta koji se ponavlja, razmak sa crteža i ram dole i gore */
+function patternSource(original: CustomModel, materials: Material[]): PatternSource | null {
   const shapeOf = shapeLookup(materials);
   const W0 = original.widthMm; const H0 = original.heightMm;
   type Cand = { p: CustomPart; y0: number; y1: number; sig: string; edge: 'lo' | 'hi' | null };
@@ -210,18 +231,18 @@ export function planPattern(original: CustomModel, heightMm: number, materials: 
   let k = n;
   for (let kk = 1; kk < n; kk++) if (cands.every((c, i) => c.sig === cands[i % kk].sig)) { k = kk; break; }
   if (k >= n) return null;
-  const edge = (v: number) => Math.min(Math.max(0, v), Math.max(0, g));
-  // odstojanja od dna i vrha koja je radnik zadao važe tačno; ostala ostaju kao na crtežu (najviše koliko i razmak)
-  const e0 = fill?.bottomMm !== undefined ? Math.max(0, fill.bottomMm) : edge(cands[0].y0 - lowFrame);
-  const e1 = fill?.topMm !== undefined ? Math.max(0, fill.topMm) : edge(topFrame - cands[n - 1].y1);
-  const yBot = lowFrame; const yTop = topFrame + (heightMm - H0);
-  const room = yTop - yBot - e0 - e1;
   const hOf = (t: number): number => cands[t % k].y1 - cands[t % k].y0;
-  // poslednja (gornja) prečka je one vrste kojom se crtež završava (npr. gore je uvek široka letvica, a dole uska).
-  // Razmak nikad nije manji od onog sa crteža: staje najviše prečki pri kojima je razmak bar toliki, a ostatak se ravnomerno deli
-  // na sve razmake. Nagnute lamele koje se uvlače jedna u drugu (negativan razmak) zadržavaju uvlačenje blisko onom sa crteža.
-  // željeni razmak: zadat ručno ili sa crteža
-  const gT = fill?.hGapMm !== undefined ? fill.hGapMm : g;
+  return { cands, n, k, g, lowFrame, topFrame, H0, hOf };
+}
+
+/**
+ * Broj prečki i razmak za prostor `room` (bez odstojanja od ivica), uz željeni razmak `gT`.
+ * Poslednja (gornja) prečka je one vrste kojom se crtež završava (npr. gore je uvek široka letvica, a dole uska).
+ * Razmak nikad nije manji od željenog: staje najviše prečki pri kojima je razmak bar toliki, a ostatak se ravnomerno deli
+ * na sve razmake. Nagnute lamele koje se uvlače jedna u drugu (negativan razmak) zadržavaju uvlačenje blisko onom sa crteža.
+ */
+function fitPattern(src: PatternSource, room: number, gT: number): { t: number; gap: number } | null {
+  const { cands, n, k, hOf } = src;
   const okEnd = (t: number): boolean => cands[(t - 1) % k].sig === cands[n - 1].sig;
   let best: { t: number; gap: number } | null = null;
   for (let t = 1; t <= 400; t++) {
@@ -240,8 +261,7 @@ export function planPattern(original: CustomModel, heightMm: number, materials: 
       if (okEnd(t) && room >= sum) { best = { t, gap: (room - sum) / (t - 1) }; break; }
     }
   }
-  if (!best) return null;
-  return { cands: cands.map((c) => ({ p: c.p, y0: c.y0, y1: c.y1 })), k, t: best.t, gap: best.gap, yBot, e0, e1, hOf };
+  return best;
 }
 
 /** broj prečki vrste j (0 … k−1) u nizu od t prečki */
@@ -328,10 +348,43 @@ function zoneModel(original: CustomModel, z: ZoneSpan, materials: Material[]): C
   return { ...original, heightMm: z.hi - z.lo, parts };
 }
 
+/**
+ * Model sa vodoravnom cevi koju je zadao projekat → crtež modela bez te cevi. Prečke u poljima ispod i iznad cevi tada se ne uzimaju iz
+ * crteža sa ubačenom cevi (ubacivanje cevi uklanja i pomera prečke, pa polje može da ostane sa jednom-dve prečke ili nejednakim
+ * razmacima), nego svako polje dobija niz prečki celog modela: iste vrste prečki, isti željeni razmak, a od donje i gornje granice polja
+ * (dno ispune, cev, vrh ispune) ista odstojanja kao prva prečka od dna i poslednja od vrha ispune na crtežu.
+ */
+const ZONE_SOURCE = new WeakMap<CustomModel, CustomModel>();
+export const setZoneSource = (divided: CustomModel, drawing: CustomModel): void => { ZONE_SOURCE.set(divided, drawing); };
+
+/** potpis vrste prečke (materijal, okret, nagib i debljina), bez dužine */
+const kindSig = (p: CustomPart, y0: number, y1: number): string => `${p.materialId}|${p.rot}|${p.tiltDeg ?? 0}|${Math.round((y1 - y0) * 10)}`;
+
+/** planovi polja po nizu prečki celog crteža (cev iz projekta) */
+function templatePlans(src: PatternSource, drawing: CustomModel, layout: ZoneLayout, materials: Material[], fill?: SlatOverride): (PatternPlan | null)[] {
+  const inner = innerRegion(drawing, materials);
+  const edge = (v: number) => Math.min(Math.max(0, v), Math.max(0, src.g));
+  // odstojanja sa crteža: za prečke u U profilima isto što prikazuje crtanje modela („od dna“ i „od vrha“), inače od rama ili ivice ispune
+  const info = src.cands[0].p.guides ? barLayoutInfo(drawing, src.cands[0].p, materials) : null;
+  const E0 = info && !info.mixed ? edge(info.bottom) : edge(src.cands[0].y0 - Math.max(src.lowFrame, inner.y0));
+  const E1 = info && !info.mixed ? edge(info.top) : edge(Math.min(src.topFrame, inner.y1) - src.cands[src.n - 1].y1);
+  const cands = src.cands.map((c) => ({ p: c.p, y0: c.y0, y1: c.y1 }));
+  return layout.zonesN.map((zn, i) => {
+    const zf = fill?.zones?.[i];
+    const e0 = zf?.bottomMm !== undefined ? Math.max(0, zf.bottomMm) : E0;
+    const e1 = zf?.topMm !== undefined ? Math.max(0, zf.topMm) : E1;
+    const best = fitPattern(src, zn.hi - zn.lo - e0 - e1, zf?.hGapMm ?? fill?.hGapMm ?? src.g);
+    return best && { cands, k: src.k, t: best.t, gap: best.gap, yBot: 0, e0, e1, hOf: src.hOf };
+  });
+}
+
 /** planovi prečki po poljima (za polje bez niza prečki plana nema) */
-function zonePlans(original: CustomModel, heightMm: number, materials: Material[], fill?: SlatOverride): { layout: ZoneLayout; plans: (PatternPlan | null)[]; exact: boolean } | null {
+function zonePlans(original: CustomModel, heightMm: number, materials: Material[], fill?: SlatOverride): { layout: ZoneLayout; plans: (PatternPlan | null)[]; exact: boolean; template?: PatternSource } | null {
   const layout = zoneLayout(original, heightMm, materials);
   if (!layout) return null;
+  const drawing = ZONE_SOURCE.get(original);
+  const src = drawing && patternSource(drawing, materials);
+  if (drawing && src) return { layout, plans: templatePlans(src, drawing, layout, materials, fill), exact: false, template: src };
   // na visini na kojoj je model nacrtan (bez ručno zadatih mera) prečke ostaju tačno kako su nacrtane
   const exact = Math.abs(heightMm - original.heightMm) < 0.01 && fill?.hGapMm === undefined && !fill?.zones?.some(Boolean);
   const plans = layout.zonesO.map((zo, i) => {
@@ -372,6 +425,22 @@ function refillZones(original: CustomModel, scaled: CustomModel, materials: Mate
   const byId = new Map(scaled.parts.map((p) => [p.id, p]));
   const drop = new Set<string>();
   const made: CustomPart[] = [];
+  // cev iz projekta: niz prečki celog crteža u svakom polju; prečke crteža sa ubačenom cevi (ostale posle uklanjanja i pomeranja) se
+  // uklanjaju, a nove prečke uzimaju širinu i položaj po širini od postojeće prečke iste vrste
+  const tpl = z.template;
+  const sameKind = new Map<string, CustomPart>();
+  if (tpl) {
+    const sigs = new Set(tpl.cands.map((c) => kindSig(c.p, c.y0, c.y1)));
+    for (const p of scaled.parts) {
+      const s = shapeOf(p);
+      if (p.divider || !s || s.type !== 'linear' || p.cut45 || (norm(p.angleDeg) !== 0 && norm(p.angleDeg) !== 180)) continue;
+      const b = partBounds(p, s);
+      const sig = kindSig(p, b.y0, b.y1);
+      if (!sigs.has(sig) || b.x1 - b.x0 < 0.6 * scaled.widthMm || !z.layout.zonesN.some((zn) => (b.y0 + b.y1) / 2 > zn.lo && (b.y0 + b.y1) / 2 < zn.hi)) continue;
+      drop.add(p.id);
+      if (!sameKind.has(sig)) sameKind.set(sig, p);
+    }
+  }
   z.plans.forEach((plan, zi) => {
     if (!plan) return;
     const zo = z.layout.zonesO[zi]; const zn = z.layout.zonesN[zi];
@@ -379,9 +448,15 @@ function refillZones(original: CustomModel, scaled: CustomModel, materials: Mate
     let y0 = plan.yBot + plan.e0;
     for (let t = 0; t < plan.t; t++) {
       const c = t < n ? cands[t] : cands[n - k + ((t - n) % k)];
-      const src = byId.get(c.p.id);
-      // c.p.y i c.y0 su u koordinatama polja (od donje ivice polja): y dela u celom crtežu je c.p.y + zo.lo, a nova donja ivica se prevodi na visinu u celom crtežu
-      if (src) made.push({ ...src, id: t < n ? c.p.id : `${c.p.id}_r${zi}_${t}`, y: c.p.y + zo.lo + (zn.lo + y0 - (c.y0 + zo.lo)) });
+      if (tpl) {
+        const src = byId.get(c.p.id) ?? sameKind.get(kindSig(c.p, c.y0, c.y1));
+        // c.p.y i c.y0 su u koordinatama crteža: nova donja ivica prečke je zn.lo + y0
+        if (src) made.push({ ...src, materialId: c.p.materialId, rot: c.p.rot, id: zi === 0 && t < n ? c.p.id : `${c.p.id}_r${zi}_${t}`, y: c.p.y + (zn.lo + y0 - c.y0) });
+      } else {
+        const src = byId.get(c.p.id);
+        // c.p.y i c.y0 su u koordinatama polja (od donje ivice polja): y dela u celom crtežu je c.p.y + zo.lo, a nova donja ivica se prevodi na visinu u celom crtežu
+        if (src) made.push({ ...src, id: t < n ? c.p.id : `${c.p.id}_r${zi}_${t}`, y: c.p.y + zo.lo + (zn.lo + y0 - (c.y0 + zo.lo)) });
+      }
       y0 += hOf(t) + plan.gap;
     }
     for (const c of cands) drop.add(c.p.id);

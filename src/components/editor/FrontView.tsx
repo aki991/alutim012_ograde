@@ -7,7 +7,7 @@ import { Rl10FieldArt, Rl10JointArt, Rl10PostArt } from '../fences/Rl10Art';
 import { isStairPost, stairGroupAt, stairGroupSummary, stairProfile } from '../../domain/geometry/stair';
 import { memo } from 'react';
 import { activeLeafIndex, doubleLeafBoxes, swingLeafBoxes } from '../../domain/geometry/gates';
-import { computeLayout, isSpacer } from '../../domain/geometry/layout';
+import { computeLayout, isSpacer, outerWidthMm } from '../../domain/geometry/layout';
 import { cornerInfo, isCorner } from '../../domain/geometry/corner';
 import { colorHex, isWoodColor, GATE_LABELS, hasLightFence, leftPostShared, postDrawnByItems, rodCountFor } from '../../domain/models/catalog';
 import type { Post, Project } from '../../domain/models/types';
@@ -91,6 +91,25 @@ export function widthDims(layout: ReturnType<typeof computeLayout>): WidthDim[] 
   return out.sort((a, b) => a.x1 - b.x1);
 }
 
+/** Da li kapija dobija kotu sa stubovima (klizna kapija se meri po osi i vođici, pa je nema). */
+const hasOuterDim = (li: LaidItem): boolean => li.item.kind === 'gate' && li.item.gateType !== 'sliding' && li.railingEnd - li.railingStart > 0.5;
+
+/**
+ * Kota kapije sa stubovima: od spoljne ivice levog do spoljne ivice desnog stuba. Stoji iznad kote platna (kod dvokrilne i iznad kote svetlog
+ * otvora); klik na nju menja širinu kapije — stubovi ostaju iste širine.
+ */
+export function gateOuterDims(layout: ReturnType<typeof computeLayout>): { li: LaidItem; x1: number; x2: number }[] {
+  return layout.items.filter(hasOuterDim).map((li) => ({
+    li,
+    x1: li.axisStart - (layout.posts[li.index]?.widthMm ?? 0) / 2,
+    x2: li.axisEnd + (layout.posts[li.index + 1]?.widthMm ?? 0) / 2,
+  }));
+}
+
+/** Broj dodatnih redova kota iznad lanca širina: kota kapije sa stubovima (i iznad kote svetlog otvora dvokrilne kapije). */
+const outerRows = (layout: ReturnType<typeof computeLayout>): number =>
+  gateOuterDims(layout).length === 0 ? 0 : layout.items.some((li) => hasOuterDim(li) && li.item.kind === 'gate' && li.item.gateType === 'double') ? 2 : 1;
+
 /**
  * Kote visine sa leve strane: po jedna za svaku različitu visinu platna ograde i kapije, i jedna za stubove (najviši stub).
  * Klik na kotu menja visinu svih elemenata te vrste.
@@ -146,7 +165,7 @@ export function frontViewMetrics(project: Project, scale: number, showDimensions
   const padL = compact ? COMPACT_PAD : (showDimensions ? 56 + 38 * heightLines : 40) / scale;
   const padR = compact ? COMPACT_PAD : (withAdd ? 120 : 40) / scale; // desno ostaje mesto za dugme +
   const overflow = showDimensions ? Math.max(0, ...heightGroups(project).map((g) => heightLabelOverflowPx(g, scale))) : 0;
-  const padT = compact ? COMPACT_PAD : (showDimensions ? Math.max(vertical ? 116 : 74, 40 + overflow) : 40) / scale;
+  const padT = compact ? COMPACT_PAD : (showDimensions ? Math.max(vertical ? 116 : 74, 40 + overflow) + 46 * outerRows(layout) : 40) / scale;
   const padB = compact ? COMPACT_PAD : (showDimensions ? 150 : 50) / scale; // dole: kote osa–osa, ukupna dužina i položaji stubova
   const groundY = compact ? Math.max(layout.maxTopMm, 400) : Math.max(layout.maxTopMm, 800);
   // klizni sklopovi izlaze van elemenata (šina, rep, otvoren položaj, graničnik): crtež se širi da ih obuhvati; dole ima mesta za njihove kote
@@ -163,7 +182,7 @@ export function fitScale(project: Project, containerW: number, containerH: numbe
   const layout = computeLayout(project);
   const groundY = Math.max(layout.maxTopMm, 800);
   const padX = (showDimensions ? 56 + 38 * Math.max(1, heightGroups(project).length) : 40) + 120;
-  const padY = (showDimensions ? 100 : 40) + (showDimensions ? 150 : 50);
+  const padY = (showDimensions ? 100 + 46 * outerRows(layout) : 40) + (showDimensions ? 150 : 50);
   const firstW = layout.posts[0]?.widthMm ?? 0;
   const sl = slidingOverflow(layout.items, -firstW / 2, layout.occupiedMm - firstW / 2);
   const sw = (containerW - padX - 8) / Math.max(layout.occupiedMm + sl.left + sl.right, 1000);
@@ -632,6 +651,24 @@ function FrontViewBase({ project, scale, options, selectedId, selectedType, sele
             });
           })()}
 
+          {/* kapija: kota sa stubovima (od ivice do ivice stubova); klik menja širinu kapije, ne stubova */}
+          {(() => {
+            const rows = outerRows(layout);
+            if (!rows) return null;
+            const dy = groundY - layout.maxTopMm - 30 * px;
+            const y = dy - 46 * rows * px;
+            return gateOuterDims(layout).map(({ li, x1, x2 }) => {
+              const outer = outerWidthMm(project, li.index);
+              return (
+                <g key={`do-${li.item.id}`} data-testid="dim-gate-outer">
+                  <line x1={x1} y1={y} x2={x1} y2={dy} stroke="#93c5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
+                  <line x1={x2} y1={y} x2={x2} y2={dy} stroke="#93c5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
+                  <DimLine x1={x1} x2={x2} y={y} text={fmtMm(x2 - x1)} sub="sa stubovima" fs={fs} scale={scale} color="#1d4ed8" edit={interactive && Math.abs(x2 - x1 - outer) < 0.1 ? { kind: 'width', id: li.item.id } : undefined} />
+                </g>
+              );
+            });
+          })()}
+
           {/* kote osa–osa: razmak od sredine jednog stuba do sredine sledećeg, za svako platno (kapije i otvori su isto platna u nizu) */}
           <g data-testid="dim-axis-chain">
             {layout.items.filter((li) => !isSpacer(li.item)).map((li) => {
@@ -663,11 +700,16 @@ function FrontViewBase({ project, scale, options, selectedId, selectedType, sele
             </g>
           ))}
 
-          {/* ukupna dužina */}
-          <DimLine x1={layout.railingStartMm} x2={layout.railingEndMm} y={groundY + 100 * px} text={`${fmtMm(layout.railingLengthMm)} (ukupna dužina)`} fs={fs * 1.1} scale={scale} edit={interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 ? { kind: 'total', id: items[0].id } : undefined} />
+          {/* ukupna dužina; na uskom crtežu (npr. samo kapija) „ukupna dužina“ ide ispod kote, a ne uspravno preko crteža */}
+          {(() => {
+            const full = `${fmtMm(layout.railingLengthMm)} (ukupna dužina)`;
+            const fits = dimMode(layout.railingEndMm - layout.railingStartMm, scale, full) === 'full';
+            return <DimLine x1={layout.railingStartMm} x2={layout.railingEndMm} y={groundY + 100 * px} text={fits ? full : fmtMm(layout.railingLengthMm)} sub={fits ? undefined : 'ukupna dužina'} fs={fs * 1.1} scale={scale} edit={interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 ? { kind: 'total', id: items[0].id } : undefined} />;
+          })()}
           {interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 && (() => {
             const x1 = layout.posts[0].x - layout.posts[0].widthMm / 2; const x2 = layout.posts[layout.posts.length - 1].x + layout.posts[layout.posts.length - 1].widthMm / 2;
-            const label = `${fmtMm(layout.occupiedMm)} (ukupna dužina)`;
+            const full = `${fmtMm(layout.occupiedMm)} (ukupna dužina)`;
+            const label = dimMode(x2 - x1, scale, full) === 'full' ? full : fmtMm(layout.occupiedMm);
             return <LockIcon x={(x1 + x2) / 2 + (label.length * fs * 1.1 * 0.32) + fs * 1.4} y={groundY + 100 * px - fs * 0.5} size={fs * 0.7} locked={project.settings.totalMode === 'fixed'} kind="total" id={items[0].id} scale={scale} />;
           })()}
 

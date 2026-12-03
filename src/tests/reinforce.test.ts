@@ -35,10 +35,11 @@ describe('ojačanje platna cevima', () => {
   });
   it('vodoravna cev deli platno i prekida se na uspravnoj cevi', () => {
     const slats = { reinforce: { hYs: [700] } };
-    const ps = customPartsFor('cm_rf', 3000, 1500, 'RAL 7016', slats).filter((r) => r.part.id.startsWith('rf_'));
+    // vodoravna cev je ojačanje u crtežu (kao „Dodaj ojačanje“): prečke se raspoređuju oko nje, a uspravna cev je deli na dva komada
+    const ps = customPartsFor('cm_rf', 3000, 1500, 'RAL 7016', slats);
     expect(ps.filter((r) => r.part.id.startsWith('rf_v')).length).toBe(1);
-    expect(ps.filter((r) => r.part.id.startsWith('rf_h')).length).toBe(2);
-    const noV = customPartsFor('cm_rf', 1000, 1500, 'RAL 7016', slats).filter((r) => r.part.id.startsWith('rf_h'));
+    expect(ps.filter((r) => r.part.divider).length).toBe(2);
+    const noV = customPartsFor('cm_rf', 1000, 1500, 'RAL 7016', slats).filter((r) => r.part.divider);
     expect(noV.length).toBe(1);
     expect(customReinforceRows('cm_rf', 1000, 1500, slats).some((r) => r.key.startsWith('h'))).toBe(true);
   });

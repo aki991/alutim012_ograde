@@ -10,7 +10,7 @@ import type { Gate } from '../../../domain/models/types';
 import { colorHex } from '../../../domain/models/catalog';
 import { dimOf } from '../../../domain/gates/slidingParts';
 import { leafHeightOf, placeSliding } from '../../../domain/gates/slidingLayout';
-import { hingeCountFor } from '../../../domain/gates/hingeRule';
+import { designHingeCount, hingeCountFor } from '../../../domain/gates/hingeRule';
 import { SlidingParts3D } from '../../gates/SlidingParts3D';
 import { useViewStore } from '../../../store/useViewStore';
 import { GlbBoundary, GlbLeaf } from './GlbLeaf';
@@ -25,7 +25,7 @@ const LEAF_COMPONENTS = ['frame', 'channels', 'infill'];
 /** podizanje zasuna pasivnog krila (scena, 1 = 1 m) */
 const BOLT_LIFT = 0.13;
 /** položaji šarki po visini krila (od dna, 0–1): 2 šarke na krajevima, 3 sa srednjom */
-const hingeFractions = (n: number): number[] => (n >= 3 ? [0.14, 0.5, 0.86] : [0.14, 0.86]);
+const hingeFractions = (n: number): number[] => (n <= 1 ? [0.5] : Array.from({ length: n }, (_, j) => 0.14 + (0.72 * j) / (n - 1)));
 const SLIDE_Z_MIN = 0.075; // klizno krilo ide iza ograde (sa strane dvorišta, −Z), da ne prolazi kroz susedne elemente
 const ease = (o: number) => o * o * (3 - 2 * o);
 
@@ -165,7 +165,7 @@ export function GateMesh({ gate, li, showZones, postWidthMm = 0 }: { gate: Gate;
         </group>
       )}
       {/* šarke */}
-      {!sliding && hingeFractions(hingeCountFor(p.widthMm, leafH)).map((t) => (
+      {!sliding && hingeFractions(designHingeCount(gate, li.clearWidth) ?? hingeCountFor(p.widthMm, leafH)).map((t) => (
         <mesh key={t} position={[-p.extendDir * w / 2 + p.extendDir * 0.01, height * t, 0.026]} material={darkMaterial} castShadow>
           <cylinderGeometry args={[0.02, 0.02, 0.11, 12]} />
         </mesh>

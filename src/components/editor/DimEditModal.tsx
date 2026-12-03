@@ -42,7 +42,8 @@ function SizeEditModal({ project, id, kind, onClose }: { project: Project; id: s
   const half = wide ? postHalfSum(project, index) : 0;
   const base = kind === 'total' ? LIMITS.fixedTotal : widthRangeFor(item);
   const range = wide ? { min: Math.max(1, Math.round(base.min + half) - postsMm), max: Math.round(base.max + half) - postsMm } : base;
-  const label = kind === 'total' ? 'Ukupna dužina' : kind === 'clear' ? 'Širina platna (između stubova)' : 'Širina';
+  const isGate = item?.kind === 'gate';
+  const label = kind === 'total' ? 'Ukupna dužina' : kind === 'clear' ? (isGate ? 'Širina kapije (između stubova)' : 'Širina platna (između stubova)') : 'Širina sa stubovima';
   const rangeCheck = validateRange(value, range, label);
   // zaključana ukupna dužina: ostala platna moraju da mogu da popune razliku
   const lockProblem = kind !== 'total' && rangeCheck.ok && value > 0 ? widthChangeProblem(project, id, Math.round(value) + postsMm) : null;
@@ -60,13 +61,14 @@ function SizeEditModal({ project, id, kind, onClose }: { project: Project; id: s
   };
   return (
     <Modal
-      title={kind === 'total' ? 'Izmena ukupne dužine' : kind === 'clear' ? 'Izmena širine platna' : 'Izmena širine'}
+      title={kind === 'total' ? 'Izmena ukupne dužine' : kind === 'clear' ? (isGate ? 'Izmena širine kapije' : 'Izmena širine platna') : isGate ? 'Izmena širine kapije sa stubovima' : 'Izmena širine sa stubovima'}
       width={420}
       onClose={onClose}
       footer={<div className="flex justify-end gap-2 w-full"><button className="btn" onClick={onClose}>Otkaži</button><button className="btn btn-primary" data-testid="dim-apply" disabled={!ok} onClick={apply}>Primeni</button></div>}
     >
       <div data-testid="dim-edit">
         <div className="text-sm text-muted mb-2">{name}</div>
+        {kind === 'width' && <div className="text-[12.5px] text-muted mb-2">Menja se širina {isGate ? 'kapije' : 'elementa'}; stubovi ostaju iste širine.</div>}
         <label className="grid gap-1">
           <span className="label">{label} (mm) — dozvoljeno {range.min}–{range.max}</span>
           <input

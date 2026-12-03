@@ -16,7 +16,8 @@ import { layerPart, layerParts } from '../../domain/models/overlap';
 import { picketSupports, supportsBehindPickets } from '../../domain/models/picketLayers';
 import { ALL_FRAME_SIDES, frameIds, isFramePart, modelWithFrame, modelWithoutFrame, modelWithRotatedFrame, resizeWithFrame } from '../../domain/models/frame';
 import { wantsGateFrame } from '../../domain/models/gateFrame';
-import { addDivider } from '../../domain/models/reinforce';
+import { addDivider, addDividerToLeaves } from '../../domain/models/reinforce';
+import { removeDividers } from '../../domain/models/removeDivider';
 import { GateDesignModal } from '../../components/gates/GateDesignModal';
 import { SlidingAssemblyArt } from '../../components/gates/SlidingAssemblyArt';
 import { SlidingDesignerPanel, SlidingPartButtons } from '../../components/gates/SlidingDesignerPanel';
@@ -25,7 +26,7 @@ import { placeSliding } from '../../domain/gates/slidingLayout';
 import { compPart, partDef } from '../../domain/gates/slidingParts';
 import { createGate } from '../../domain/models/factories';
 import { defaultGateConfig, GATE_TYPE_LABELS } from '../../domain/gates/gateModels';
-import { AlertTriangle, ArrowLeft, Copy, Download, FileText, Link2, MousePointer2, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Redo2, Rows3, Search, Trash2, Undo2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Info, Copy, Download, FileText, Link2, MousePointer2, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Redo2, Rows3, Search, Trash2, Undo2, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Designer2D } from '../../components/designer/Designer2D';
@@ -374,6 +375,8 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
   const draftRef = useRef<{ projectId: string; itemId: string } | null>(null);
   /** pitanje „od kog elementa je ram“ pre dodavanja rama oko platna */
   const [frameAsk, setFrameAsk] = useState(false);
+  /** dvokrilna kapija: u koja krila ide ojačanje (levo, desno ili oba) */
+  const [dividerAsk, setDividerAsk] = useState<{ left: boolean; right: boolean } | null>(null);
   const [slopeAsk, setSlopeAsk] = useState(false);
   /** strane rama koje se prave (45° samo na uglovima gde se dve strane sastaju) */
   const [frameSides, setFrameSides] = useState(ALL_FRAME_SIDES);
@@ -406,8 +409,10 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
   const [probeOpen, setProbeOpen] = useState(false);
   const [grid, setGrid] = useState(5);
   const [rep, setRep] = useState({ count: 5, step: 100 });
-  /** obaveštenje (napomena) zašto operacija nije izvršena */
-  const [notice, setNotice] = useState<string | null>(null);
+  /** obaveštenje: zašto operacija nije izvršena (crveno) ili uputstvo posle uspešne operacije ('info', narandžasto) */
+  const [noticeState, setNoticeState] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const notice = noticeState?.text ?? null;
+  const setNotice = useCallback((text: string | null, tone: 'error' | 'info' = 'error') => setNoticeState(text === null ? null : { text, tone }), []);
   const [sketchBusy, setSketchBusy] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   /** u izboru za zamenu materijala prikazuju se i materijali koji podrazumevano nisu ponuđeni */
@@ -721,13 +726,21 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
     if (change(() => next)) { setSelectedIds(frameIds(next)); setFitTick((t) => t + 1); }
   };
   /** vodoravno ojačanje (kvadratna cev po dubini modela) na sredini prostora za prečke; izabrano je, pa se odmah vidi i pomera */
-  const addDividerTube = () => {
-    const r = addDivider(modelRef.current, materialsRef.current, { id: uid('part') });
+  const addDividerTube = (sides?: { left: boolean; right: boolean }) => {
+    // dvokrilna kapija: ojačanje u izabranim krilima (levo, desno ili oba), na istoj visini
+    const lay = modelRef.current.kind === 'gate' && modelRef.current.gate?.gateType === 'double' ? modelRef.current.gate.leaves : undefined;
+    if (lay && !sides) { setDividerAsk({ left: true, right: true }); return; }
+    setDividerAsk(null);
+    const both = !sides || (sides.left && sides.right);
+    const r = lay
+      ? addDividerToLeaves(modelRef.current, materialsRef.current, lay, { ids: [uid('part'), uid('part')], sides })
+      : (() => { const one = addDivider(modelRef.current, materialsRef.current, { id: uid('part') }); return 'error' in one ? one : { model: one.model, ids: [one.id] }; })();
     if ('error' in r) { setNotice(r.error); return; }
     // cev naleže na bočne strane (dodir), pa se provera preklapanja novog dela preskače
     if (change(() => r.model, true, true, false)) {
-      setSelectedIds([r.id]);
-      setNotice('Ojačanje je dodato na sredinu. Pomerite ga poljem „Y (od tla)“, a prečke iznad i ispod njega rasporedite u „Raspored prečki“ (izaberite bilo koju prečku).');
+      setSelectedIds(r.ids);
+      const where = !lay ? '' : both ? ' u oba krila' : sides!.left ? ' u levo krilo' : ' u desno krilo';
+      setNotice(`Ojačanje je dodato${where}, na sredinu. Pomerite ga poljem „Y (od tla)“, a prečke iznad i ispod njega rasporedite u „Raspored prečki“ (izaberite bilo koju prečku).`, 'info');
     }
   };
   /** briše ram dodat dugmetom „Dodaj ram“; mere modela se vraćaju na mere platna */
@@ -785,6 +798,12 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
     const next = modelWithRotatedFrame(modelRef.current, rot, materialsRef.current);
     if ('error' in next) { setNotice(next.error); return; }
     if (change(() => next)) { setSelectedIds(frameIds(next)); setFitTick((t) => t + 1); }
+  };
+  /** briše vodoravna ojačanja (izabrana, inače sva); U profili se spajaju, a prečke popunjavaju mesto gde je bila cev */
+  const removeDividerTubes = () => {
+    const sel = new Set(selectedIds.filter((id) => modelRef.current.parts.find((p) => p.id === id)?.divider));
+    const next = removeDividers(modelRef.current, materialsRef.current, sel.size ? sel : undefined);
+    if (next !== modelRef.current && change(() => next, true, true, false)) setSelectedIds([]);
   };
   const removeFrame = () => { if (change((m) => modelWithoutFrame(m))) { setSelectedIds([]); setFitTick((t) => t + 1); } };
 
@@ -850,6 +869,18 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
         </Modal>
       )}
       {slopeAsk && <SlopeModal model={model} materials={materials} onClose={() => setSlopeAsk(false)} onApply={(m) => { if (change(() => m)) { setSlopeAsk(false); setFitTick((t) => t + 1); } }} />}
+      {dividerAsk && (
+        <Modal title="Dodaj ojačanje" onClose={() => setDividerAsk(null)}
+          footer={<div className="flex justify-end gap-2 w-full"><button className="btn" onClick={() => setDividerAsk(null)}>Otkaži</button><button className="btn btn-primary" data-testid="divider-apply" disabled={!dividerAsk.left && !dividerAsk.right} onClick={() => addDividerTube(dividerAsk)}>Dodaj</button></div>}>
+          <p className="text-sm text-muted mb-3">U koje krilo ide vodoravno ojačanje? Kad su izabrana oba, cevi su na istoj visini.</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label="Krila za ojačanje" data-testid="divider-sides">
+            {([['left', 'Levo krilo'], ['right', 'Desno krilo']] as const).map(([k, l]) => (
+              <label key={k} className="flex items-center gap-1.5"><input type="checkbox" data-testid={`divider-side-${k}`} checked={dividerAsk[k]} onChange={(e) => setDividerAsk((s) => (s ? { ...s, [k]: e.target.checked } : s))} />{l}{(model.gate?.opening === 'right' ? 'right' : 'left') === k ? ' (aktivno)' : ' (pasivno)'}</label>
+            ))}
+          </div>
+          {!dividerAsk.left && !dividerAsk.right && <p className="text-[12.5px] text-[#b42318] mt-2" role="alert">Izaberite bar jedno krilo.</p>}
+        </Modal>
+      )}
       {frameAsk && (
         <Modal title="Dodaj ram" onClose={() => setFrameAsk(false)}>
           <p className="text-sm text-muted mb-3">Od kog elementa je ram? Ram se crta oko platna, uglovi se seku pod 45°, a model se uvećava za širinu profila sa svake strane koja je izabrana. Ugao od 45° je samo tamo gde se dve strane sastaju; slobodan kraj je ravan.</p>
@@ -951,7 +982,8 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
         {isTerrace && <button className="btn btn-sm btn-primary" data-testid="designer-fill-hw" title="Svakom stubu, rukohvatu i prečki dodaje odgovarajući okov (flanše, veze, prstenove, kapice) na pravo mesto; šta ne treba, odkvačite uz izabran deo" onClick={() => { const before = modelRef.current; const next = fillHardware(before, materialsRef.current); if (next === before) setNotice('Nema šta da se doda: svi delovi već imaju okov ili u cenovniku nema odgovarajućeg okova. Crtajte stubove, rukohvat i prečke, pa kliknite ovo dugme.'); else change(() => next); }}>Dopuni okov</button>}
         {!isTerrace && <button className="btn btn-sm" data-testid="designer-add-slope" title="Ograda ili kapija na kosom terenu: ispod ispune se dodaju kosi donji profil i ploča (lim) koja popunjava pad" onClick={() => setSlopeAsk(true)}>Dodaj pad</button>}
         {!isTerrace && <button className="btn btn-sm" data-testid="designer-add-frame" title="Dodaje ram oko platna (uglovi pod 45°)" onClick={() => setFrameAsk(true)}>Dodaj ram</button>}
-        {!isTerrace && !readOnly && <button className="btn btn-sm" data-testid="designer-add-divider" title="Vodoravna kvadratna cev koja deli platno po visini i spaja se sa bočnim stranama. Prečke iznad i ispod nje se raspoređuju posebno (Raspored prečki)." onClick={addDividerTube}>Dodaj ojačanje</button>}
+        {!isTerrace && !readOnly && <button className="btn btn-sm" data-testid="designer-add-divider" title="Vodoravna kvadratna cev koja deli platno po visini i spaja se sa bočnim stranama. Prečke iznad i ispod nje se raspoređuju posebno (Raspored prečki)." onClick={() => addDividerTube()}>Dodaj ojačanje</button>}
+        {!readOnly && model.parts.some((p) => p.divider) && <button className="btn btn-sm" data-testid="designer-remove-divider" title="Briše vodoravno ojačanje (izabrano, a kad nijedno nije izabrano sva). Bočni U profili se ponovo spajaju, a prečke popunjavaju mesto gde je bila cev." onClick={removeDividerTubes}><Trash2 size={14} />Obriši ojačanje</button>}
         {model.parts.some(isFramePart) && <button className="btn btn-sm" data-testid="designer-remove-frame" title="Briše dodat ram; mere modela se vraćaju na mere platna" onClick={removeFrame}><Trash2 size={14} />Obriši ram</button>}
 </div></details>
         <div className="flex flex-wrap items-center gap-2 min-w-0" role="group" aria-label="Prikaz"><b className="text-xs text-muted">Prikaz</b>        <button type="button" className="btn btn-sm" data-testid="toggle-designer-materials" aria-expanded={materialsOpen} aria-controls="designer-materials" onClick={() => setMaterialsOpen((v) => !v)}>{materialsOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}Materijali</button>
@@ -1033,10 +1065,10 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
       )}
       {readOnly && <div className="px-3 py-2 bg-[#eff8ff] border-b border-[#b2ddff] text-[13px] text-[#175cd3]" data-testid="designer-readonly">Osnovna kapija: crtež se samo gleda. Da biste nešto promenili, kliknite <b>Sačuvaj kao nov tip kapije</b> pa menjajte svoj tip.</div>}
       {notice && (
-        <div className="flex items-start gap-2 px-3 py-2 bg-[#fef3f2] border-b border-[#fecdca] text-[13px] text-[#b42318]" role="alert" data-testid="designer-notice">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <div className={`flex items-start gap-2 px-3 py-2 border-b text-[13px] ${noticeState?.tone === 'info' ? 'bg-[#fffaeb] border-[#fedf89] text-[#b54708]' : 'bg-[#fef3f2] border-[#fecdca] text-[#b42318]'}`} role={noticeState?.tone === 'info' ? 'status' : 'alert'} data-testid="designer-notice" data-tone={noticeState?.tone}>
+          {noticeState?.tone === 'info' ? <Info size={16} className="mt-0.5 shrink-0" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
           <span className="flex-1">{notice}</span>
-          <button className="shrink-0 p-0.5 rounded hover:bg-[#fee4e2]" aria-label="Zatvori obaveštenje" onClick={() => setNotice(null)}><X size={15} /></button>
+          <button className={`shrink-0 p-0.5 rounded ${noticeState?.tone === 'info' ? 'hover:bg-[#fef0c7]' : 'hover:bg-[#fee4e2]'}`} aria-label="Zatvori obaveštenje" onClick={() => setNotice(null)}><X size={15} /></button>
         </div>
       )}
       {view === 'mere' && draft && (

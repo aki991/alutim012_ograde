@@ -93,6 +93,8 @@ export interface SpecContext {
   leafWidthsMm?: number[];
   /** stepenište: odnos kose i horizontalne dužine (horizontalni delovi prate nagib); bez vrednosti 1 */
   slopeFactor?: number;
+  /** kapija: „Broj šarki po krilu“ iz mera kapije; bez vrednosti važi pravilo po veličini krila */
+  hingesPerLeaf?: number;
 }
 
 /** Geometrija ispune polja (ram sužava ispunu: manje cevi po visini, kraće po širini). */
@@ -126,7 +128,7 @@ export function specVars(c: SpecContext): Record<string, number> {
     DOUBLE: c.doubleGate ? 1 : 0,
     GATE: c.gate || c.doubleGate ? 1 : 0,
     FIRSTLEAF: c.leafIndex ? 0 : 1,
-    HINGES: hingeCountFor(c.widthMm, c.heightMm),
+    HINGES: c.hingesPerLeaf ?? hingeCountFor(c.widthMm, c.heightMm),
     SLATS: (c.leafWidthsMm?.length ? c.leafWidthsMm : [c.widthMm]).reduce((n, w) => n + customSlatCount(c.modelId, w, c.heightMm, c.params.slats), 0),
     ...hbarVars(c),
     TUBELEN: tubeLengthMm(Math.max(0, c.widthMm - 2 * ramInsets(c.modelId, c.params).side), c.params),
@@ -240,7 +242,11 @@ export function evaluateItemParts(modelId: FenceModelId, specs: ModelSpecs | und
     const custom = customModelOf(modelId);
     // odsečen ugao polja i uspravne cevi ojačanja (sa U profilima uz njih) menjaju delove na tom polju: računa se iz delova postavljenih na polje
     const widths = c.leafWidthsMm?.length ? c.leafWidthsMm : [c.widthMm];
-    if (custom && (c.params.slats?.cornerCut || widths.some((w) => customReinforceSplit(modelId, w, c.heightMm - lift, c.params.slats)) || custom.parts.some((p) => p.endCuts || p.autoGuides === false || (p.lengthMm > 0 && !p.heightMm && p.angleDeg % 90 !== 0)))) {
+    // vodoravna cev iz projekta (i ona koja zamenjuje cev nacrtanu u modelu, npr. tip kapije): delovi sa polja — cev se računa jednom,
+    // a bočni U profili su presečeni na cevi (donji i gornji komad posebno), isto kao na crtežu
+    const hYs = c.params.slats?.reinforce?.hYs;
+    const ownReplaced = !!custom && custom.kind !== 'terrace' && hYs !== undefined && (hYs.length > 0 || custom.parts.some((p) => p.divider));
+    if (custom && (ownReplaced || c.params.slats?.cornerCut || widths.some((w) => customReinforceSplit(modelId, w, c.heightMm - lift, c.params.slats)) || custom.parts.some((p) => p.endCuts || p.autoGuides === false || (p.lengthMm > 0 && !p.heightMm && p.angleDeg % 90 !== 0)))) {
       // Iste stvarne mere i broj komada kao u crtežu, uključujući kose profile i svako krilo zasebno.
       return (c.leafWidthsMm?.length ? c.leafWidthsMm : [c.widthMm]).flatMap((width, i) => {
         const scaled = scaledWithReinforce(custom, width, c.heightMm - lift, c.params.slats);

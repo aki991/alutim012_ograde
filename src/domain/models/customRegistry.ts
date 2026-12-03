@@ -9,15 +9,16 @@ import { endCutsKey, guideIdsOf, hasAngledEnds, miterEndsOf, partBounds, resolve
 import { applyGuides, barLayoutInfo, guidesOf, scaleWithGuides } from './guides';
 import { anchoredLengthFormula, anchoredModel } from './anchored';
 import { isFramePart, resizeWithFrame } from './frame';
-import { repeatOffIds, applyRails, planPattern, patternZoneInfo, railGroups, refillsVBars, patternCounts, refillPattern, refillVBars, slatIdsOf, slatLayoutOf, type SlatOverride } from './gateRefill';
+import { repeatOffIds, applyRails, planPattern, patternZoneInfo, railGroups, refillsVBars, patternCounts, refillPattern, refillVBars, setZoneSource, slatIdsOf, slatLayoutOf, type SlatOverride } from './gateRefill';
 import { materialShape, sectionFace, type MatShape } from './materialShape';
 import { leafOfPair } from './pairHardware';
 import { framedGateModel } from './gateFrame';
-import { cutGuidesAtDividers, planReinforce, unbakeReinforce, withReinforce, type ReinforceRow } from './reinforce';
+import { addDivider, cutGuidesAtDividers, innerRegion, planReinforce, unbakeReinforce, withReinforce, type Reinforce, type ReinforceRow } from './reinforce';
 import { cornerRods, endOverhangOf, hwRoleOf, layoutPosts, layoutRods, postSpec, rodMetrics, trimFreeEnds, screwCounts, screwMaterial } from './terraceHardware';
 import type { SpecPart } from './spec';
 import type { FenceModelId, Material } from './types';
 import { builtinToCustom } from './fromBuiltin';
+import { removeDividers } from './removeDivider';
 import { scaleSharedTerrace, sharedBaySpans, sharedInfillSource } from './sharedTerrace';
 import { syncGlassRailing } from './glassRailing';
 import { applyPipeConnections, rigidTerracePipes } from './pipeParts';
@@ -135,7 +136,9 @@ function scaledCore(m: CustomModel, widthMm: number, heightMm: number, slats?: S
   const base = m.parts.some(isFramePart) ? stretchedModel(m, widthMm, heightMm) : anchoredModel(m, widthMm, heightMm, MATERIALS);
   // nosači na ručno zadatom odstojanju, pa letvice (po širini) i prečke (po visini)
   const out = applyGuides(applyRails(m, base, MATERIALS, slats?.rails), MATERIALS);
-  return applyGuides(refillPattern(m, refillVBars(m, out, MATERIALS, slats), MATERIALS, slats), MATERIALS);
+  // vodoravno ojačanje se pri preračunavanju polja pomera: bočni U profili se seku na novom mestu ojačanja pre nego što se prečke
+  // uklope u njih (inače stari komadi U profila guraju prečku uz ojačanje i razmak uz cev ispadne drugačiji od ostalih)
+  return applyGuides(cutGuidesAtDividers(refillPattern(m, refillVBars(m, out, MATERIALS, slats), MATERIALS, slats), MATERIALS), MATERIALS);
 }
 
 function stretchedModel(m: CustomModel, widthMm: number, heightMm: number): CustomModel {
@@ -146,12 +149,88 @@ function stretchedModel(m: CustomModel, widthMm: number, heightMm: number): Cust
   return scaleWithGuides(m, widthMm, heightMm, MATERIALS);
 }
 
+/**
+ * Vodoravna cev ojačanja iz projekta („Ojačanje (cevi)“ → Vodoravna cev) kao pravo ojačanje u crtežu modela, isto kao dugme „Dodaj ojačanje“:
+ * prečke koje bi cev prekrila se uklanjaju, bočni U profili se seku na cevi, a prečke se na polju raspoređuju posebno ispod i iznad cevi.
+ * Visina ose (`hYs`, mm od dna polja na stvarnoj visini) se preračunava na visinu crteža, pa posle razvlačenja cev stoji tačno na zadatoj visini.
+ * Ojačanje nacrtano u modelu (npr. tip kapije sa cevi iz crtanja kapija) je ista vodoravna cev: kad projekat zada visine, one zamenjuju
+ * cevi iz crteža (cev se ne dodaje preko postojeće), a bez zadatih visina ostaje crtež.
+ * Isti model kad vodoravne cevi nema; null kad cev ne može da se postavi (tada ostaje stari način: cev preko ispune).
+ */
+function withProjectDividers(m: CustomModel, heightMm: number, rf: Reinforce | undefined): CustomModel | null {
+  if (!rf?.hYs || m.kind === 'terrace') return m;
+  const ys = [...rf.hYs].sort((a, b) => a - b);
+  const shapeOf = (p: CustomPart) => { const mt = MATERIALS.find((x) => x.id === p.materialId); const sh = mt ? materialShape(mt) : null; return sh && sh.type === 'linear' ? sh : null; };
+  const tubeMat = rf.materialId;
+  const own = m.parts.filter((p) => p.divider);
+  if (own.length) {
+    // iste visine (i cev) kao u crtežu: crtež ostaje kakav je, sa rasporedom prečki iz crtanja
+    const cur = dividerCenters(scaledModel(m, m.widthMm, heightMm));
+    if (cur.length === ys.length && cur.every((y, i) => Math.abs(y - ys[i]) < 0.5) && (!tubeMat || own.every((p) => p.materialId === tubeMat))) return m;
+    m = removeDividers(m, MATERIALS);
+  }
+  if (!ys.length) return m;
+  // debljina cevi (po visini): probna cev na sredini
+  const probe = addDivider(m, MATERIALS, { materialId: tubeMat, id: 'hdiv_probe' });
+  if ('error' in probe) return null;
+  const pt = probe.model.parts.find((p) => p.id === 'hdiv_probe')!; const ps = shapeOf(pt);
+  if (!ps) return null;
+  const pb = partBounds(pt, ps); const t = pb.y1 - pb.y0;
+  // polja se pri promeni visine menjaju srazmerno svojoj visini, a ojačanja zadržavaju debljinu (vidi gateRefill: zoneLayout)
+  const inner = innerRegion(m, MATERIALS);
+  const existing = m.parts.filter((p) => p.divider).map((p) => { const s = shapeOf(p); return s ? partBounds(p, s) : null; }).filter((b): b is NonNullable<typeof b> => !!b);
+  const T = existing.reduce((a, b) => a + (b.y1 - b.y0), 0) + t * ys.length;
+  const sumZ = inner.y1 - inner.y0 - T;
+  const zoned = refillsVBars(m);
+  const k = zoned && sumZ > 0 ? (sumZ + heightMm - m.heightMm) / sumZ : heightMm / m.heightMm;
+  let out = m;
+  for (const [j, yc] of ys.entries()) {
+    let yo: number;
+    if (zoned) {
+      // donja ivica cevi na stvarnoj visini = dno polja + (polja ispod) · k + debljina ojačanja ispod
+      const below = out.parts.filter((p) => p.divider).map((p) => { const s = shapeOf(p); return s ? partBounds(p, s) : null; }).filter((b): b is NonNullable<typeof b> => !!b)
+        .filter((b) => inner.y0 + (b.y0 - inner.y0) * k < yc - t / 2).reduce((a, b) => a + (b.y1 - b.y0), 0);
+      yo = inner.y0 + below + (yc - t / 2 - inner.y0 - below) / k + t / 2;
+    } else yo = yc / k;
+    const r = addDivider(out, MATERIALS, { materialId: tubeMat, yMm: yo, id: `hdiv_${j + 1}` });
+    if ('error' in r) return null;
+    out = r.model;
+  }
+  // prečke u poljima ispod i iznad cevi se raspoređuju po nizu prečki crteža bez cevi
+  setZoneSource(out, m);
+  return out;
+}
+
+/** visine osa vodoravnih ojačanja u crtežu (mm od dna), odozdo nagore */
+function dividerCenters(m: CustomModel): number[] {
+  return m.parts.filter((p) => p.divider).map((p) => {
+    const mt = MATERIALS.find((x) => x.id === p.materialId); const sh = mt ? materialShape(mt) : null;
+    if (!sh || sh.type !== 'linear') return null;
+    const b = partBounds(p, sh);
+    return (b.y0 + b.y1) / 2;
+  }).filter((y): y is number => y !== null).sort((a, b) => a - b);
+}
+
+/**
+ * Vodoravna ojačanja nacrtana u modelu (npr. u tipu kapije), na polju zadate veličine: visine osa od dna ispune, zaokružene na mm.
+ * Prazno kad model nema ojačanje. Za prikaz u „Ojačanje (cevi)“ dok projekat ne zada svoje visine.
+ */
+export function customDividerYs(modelId: string, widthMm: number, heightMm: number, slats?: SlatOverride): number[] {
+  const m = REG.get(modelId);
+  if (!m || m.kind === 'terrace' || !m.parts.some((p) => p.divider)) return [];
+  return dividerCenters(scaledModel(m, widthMm, heightMm, slats)).map((y) => Math.round(y));
+}
+
 /** razvučen model sa ojačanjem (cevi koje dele široko platno i vodoravna cev); za prikaz i krojnu listu elementa u projektu */
 export function scaledWithReinforce(m: CustomModel, widthMm: number, heightMm: number, slats?: SlatOverride): CustomModel {
   // ograda za terasu nema ojačanje cevima (stubove i prečke crta sam model)
   if (m.kind === 'terrace') return scaledModel(m, widthMm, heightMm, slats);
+  // vodoravna cev je ojačanje u crtežu (prečke se raspoređuju oko nje); uspravne cevi se dodaju posle razvlačenja
+  const div = withProjectDividers(m, heightMm, slats?.reinforce);
+  const base = div ?? m;
+  const rf = div && slats?.reinforce?.hYs ? { ...slats.reinforce, hYs: [] } : slats?.reinforce;
   // odsečen gornji ugao polja: posle ojačanja, da se i cevi ojačanja seku po kosini
-  return applyCornerCut(withReinforce(scaledModel(m, widthMm, heightMm, slats), slats?.reinforce, MATERIALS), slats?.cornerCut, MATERIALS);
+  return applyCornerCut(withReinforce(scaledModel(base, widthMm, heightMm, slats), rf, MATERIALS), slats?.cornerCut, MATERIALS);
 }
 
 /** redovi krojne liste za ojačanje platna zadate veličine (prazno kad ga nema ili model nije nacrtan) */
@@ -443,7 +522,16 @@ export function customSlatCount(modelId: string, widthMm: number, heightMm: numb
 /** Broj vodoravnih prečki svake vrste (HBAR0, HBAR1 …) koje model ima na polju zadate visine; prazno kad model nema takav niz. */
 export function customPatternCounts(modelId: string, heightMm: number, slats?: SlatOverride): number[] {
   const m = REG.get(modelId);
-  return (m && refillsVBars(m) && patternCounts(m, heightMm, MATERIALS, slats)?.counts) || [];
+  if (!m || !refillsVBars(m)) return [];
+  const base = patternCounts(m, heightMm, MATERIALS, slats)?.counts ?? [];
+  // vodoravna cev iz projekta: prečke se broje po poljima ispod i iznad cevi, pa se vraćaju na vrste prečki modela (HBAR0, HBAR1 …)
+  const div = withProjectDividers(m, heightMm, slats?.reinforce);
+  if (!div || div === m || !base.length) return base;
+  const zoned = patternCounts(div, heightMm, MATERIALS, slats)?.counts;
+  if (!zoned) return base;
+  const folded = base.map(() => 0);
+  zoned.forEach((n, i) => { folded[i % base.length] += n; });
+  return folded;
 }
 
 /** Raspored vodoravnih prečki koje se ponavljaju na ispuni zadate visine (broj, odstojanje od dna i vrha, razmak); null kad ih model nema. */
@@ -451,7 +539,8 @@ export function customPatternCounts(modelId: string, heightMm: number, slats?: S
 export function customHBarZones(modelId: string, heightMm: number, slats?: SlatOverride): ReturnType<typeof patternZoneInfo> {
   const m = REG.get(modelId);
   if (!m || !refillsVBars(m)) return null;
-  return patternZoneInfo(m, heightMm, MATERIALS, slats);
+  // vodoravna cev iz projekta deli ispunu na polja kao ojačanje nacrtano u modelu
+  return patternZoneInfo(withProjectDividers(m, heightMm, slats?.reinforce) ?? m, heightMm, MATERIALS, slats);
 }
 
 export function customHBarLayout(modelId: string, heightMm: number, slats?: SlatOverride): { count: number; bottom: number; top: number; gap: number; lufta: 'sa' | 'bez'; gapMin: number } | null {

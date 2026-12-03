@@ -155,7 +155,8 @@ describe('kapija sa merama u obračunu projekta', () => {
     expect(gateRows.some((r) => /Profil rama (nije izabran)/.test(r.profile))).toBe(false);
     const bom = buildBom(p, SEED_MATERIALS);
     const hinge = bom.find((l) => l.name.startsWith('Šarka bez šifre'));
-    expect(hinge).toMatchObject({ missingPrice: true, purchaseQty: 2 });
+    // leva šarka prati broj šarki krila (visina 1600 mm → 3), a ne količinu upisanu uz okov
+    expect(hinge).toMatchObject({ missingPrice: true, purchaseQty: 3 });
     // stara pravila (šarke iz kataloga) se ne dodaju uz mere kapije
     expect(bom.some((l) => l.materialId === 'mat_hinge_standard')).toBe(false);
   });

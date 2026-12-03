@@ -65,7 +65,8 @@ describe('zamena delova ograde u projektu', () => {
     const p0 = createProject('t', [createGate('pedestrian', { infillModelId: 'h_narrow' })]);
     const hinge = projectParts(p0, MATS).find((x) => x.id === 'mat_hinge_standard')!;
     const p = setPartMaterial(p0, hinge, HINGE);
-    expect(buildBom(p, MATS).find((l) => l.materialId === HINGE.id)?.geometricQty).toBe(2);
+    // kapija visine 1600 mm: 3 šarke, kao na crtežu
+    expect(buildBom(p, MATS).find((l) => l.materialId === HINGE.id)?.geometricQty).toBe(3);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { customLiftOf, customModelOf, customReinforceInfo, isCustomModel } from '../../domain/models/customRegistry';
+import { customDividerYs, customLiftOf, customModelOf, customReinforceInfo, isCustomModel } from '../../domain/models/customRegistry';
 import { frameCandidates, suggestFrameMaterial } from '../../domain/models/gateFrame';
 import { autoVerticalCount, type Reinforce } from '../../domain/models/reinforce';
 import type { FenceModelId, FenceParams } from '../../domain/models/types';
@@ -23,7 +23,10 @@ export function ReinforceSettings({ id, modelId, widthMm, heightMm, params }: { 
   const setRf = (patch: Partial<Reinforce>) => st.patchItemParams(id, { slats: { ...params.slats, reinforce: { ...rf, ...patch } } }, 'reinforce');
   const auto = autoVerticalCount(widthMm);
   const vCount = rf.vCount ?? auto;
-  const hY = rf.hYs?.[0];
+  // vodoravna cev nacrtana u modelu (tip kapije) je ista cev: prikazuje se dok projekat ne zada svoju visinu, a izmena je pomera
+  const own = rf.hYs === undefined ? customDividerYs(modelId, widthMm, heightMm - lift, params.slats) : [];
+  const hYs = rf.hYs ?? own;
+  const hY = hYs[0];
   const inner = Math.round(info?.innerHeightMm ?? heightMm - lift);
   const model = customModelOf(modelId);
   const suggested = model ? suggestFrameMaterial(model, materials) : null;
@@ -43,7 +46,8 @@ export function ReinforceSettings({ id, modelId, widthMm, heightMm, params }: { 
           </>}
           <ToggleField label="Vodoravna cev" testId="reinforce-h-toggle" checked={hY !== undefined} onLabel="Da" offLabel="Ne" onChange={(v) => setRf({ hYs: v ? [Math.round(inner / 2)] : [] })} />
           {hY !== undefined && (
-            <NumberField label="Visina ose od dna ispune" testId="reinforce-h" value={hY} range={{ min: 0, max: Math.max(100, inner) }} onCommit={(v) => setRf({ hYs: [v] })} hint={`Unutrašnja visina platna: ${inner} mm.`} />
+            <NumberField label="Visina ose od dna ispune" testId="reinforce-h" value={hY} range={{ min: 0, max: Math.max(100, inner) }} onCommit={(v) => setRf({ hYs: [v, ...hYs.slice(1)] })}
+              hint={`Unutrašnja visina platna: ${inner} mm.${own.length ? ' Cev je nacrtana u tipu kapije; nova visina je pomera.' : ''}`} />
           )}
           <div className="mt-1">
             <div className="text-[13px] mb-1">Materijal cevi</div>

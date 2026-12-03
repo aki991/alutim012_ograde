@@ -12,8 +12,8 @@ import { resetPostHeights } from '../../domain/geometry/operations';
 import { applyPostRoles } from '../../domain/models/factories';
 import { LIMITS } from '../../domain/validation/limits';
 import { postDimsOf } from '../../domain/gates/gateModels';
-import { evaluateItemSpec, specFor, type SpecContext } from '../../domain/models/spec';
-import { gateHingeQty } from '../../domain/gates/hingeRule';
+import { evaluateItemParts, type SpecContext } from '../../domain/models/spec';
+import { designHingeCount, followsHingeCount, gateHingeQty, hardwareQty } from '../../domain/gates/hingeRule';
 import { gateLeafPoses, gateSpecWidth } from '../../domain/geometry/gates';
 import { gateBomLines } from '../../domain/pricing/calc';
 import type { Gate, Material, Project } from '../../domain/models/types';
@@ -376,7 +376,9 @@ function PartsTab({ g, design, update, materials, sys, clearWidth }: { clearWidt
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [supplier, setSupplier] = useState('');
-  const missing = missingHardware({ ...g, design }, sys, gateHingeQty(g, clearWidth));
+  // broj šarki iz mera koje se upravo menjaju (ne iz sačuvanih)
+  const hinges = gateHingeQty({ ...g, design }, clearWidth);
+  const missing = missingHardware({ ...g, design }, sys, hinges);
   const patchHw = (id: string, p: Partial<GateHardware>) => update((d) => ({ ...d, hardware: d.hardware.map((h) => (h.id === id ? { ...h, ...p } : h)) }));
   const num = (v: number | null) => (v === null ? undefined : v);
   // okov se pravi ručno; čim se napravi, upisuje se i u „Materijali i cene“ (cena 0 dok se ne upiše), pa je tamo vidljiv i za sledeće poslove
@@ -386,7 +388,7 @@ function PartsTab({ g, design, update, materials, sys, clearWidth }: { clearWidt
     const existing = materials.find((m) => m.category === 'okov' && m.name.trim().toLowerCase() === nm.toLowerCase());
     const mat: Material = existing ?? { id: uid('mat_okov'), sku: code.trim() || `OKOV-${uid('').slice(-5).toUpperCase()}`, name: nm, category: 'okov', unit: 'kom', unitPrice: 0, wastePercent: 0, demo: false };
     if (!existing) upsertMaterial(mat);
-    const qty = requiredHardware(g, sys, gateHingeQty(g, clearWidth)).find((r) => r.role === role)?.qty ?? 1;
+    const qty = requiredHardware(g, sys, hinges).find((r) => r.role === role)?.qty ?? 1;
     update((d) => ({ ...d, hardware: [...d.hardware, { id: uid('hw'), role, name: mat.name, code: code.trim() || undefined, supplier: supplier.trim() || undefined, status: 'radionica', qty, materialId: mat.id }] }));
     setName(''); setCode(''); setSupplier('');
   };
@@ -427,7 +429,9 @@ function PartsTab({ g, design, update, materials, sys, clearWidth }: { clearWidt
               <button className="btn btn-icon !w-7 !h-7" aria-label="Ukloni okov" onClick={() => update((d) => ({ ...d, hardware: d.hardware.filter((x) => x.id !== h.id) }))}><Trash2 size={13} /></button>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 mt-1.5 items-end">
-              <label>Kom.<NumInput value={h.qty} ariaLabel="Količina" onCommit={(v) => patchHw(h.id, { qty: v ?? 0 })} /></label>
+              {followsHingeCount(g, h.role)
+                ? <span title="Količina prati broj šarki kapije (Broj šarki po krilu, inače pravilo po veličini krila)" data-testid="gd-hw-hinge-qty">Kom. {hardwareQty({ ...g, design }, h, clearWidth)} <span className="text-muted">(broj šarki)</span></span>
+                : <label>Kom.<NumInput value={h.qty} ariaLabel="Količina" onCommit={(v) => patchHw(h.id, { qty: v ?? 0 })} /></label>}
               <label title="Najmanji zazor za koji okov radi (npr. kota B šarke)">Min zazor<NumInput value={h.minGapMm} testId={`gd-hw-min-${i}`} ariaLabel="Minimalni zazor" onCommit={(v) => patchHw(h.id, { minGapMm: num(v) })} /></label>
               <label>Max zazor<NumInput value={h.maxGapMm} ariaLabel="Maksimalni zazor" onCommit={(v) => patchHw(h.id, { maxGapMm: num(v) })} /></label>
               <label title="Zazor koji se predlaže u merama">Nominala<NumInput value={h.nominalGapMm} ariaLabel="Nominala" onCommit={(v) => patchHw(h.id, { nominalGapMm: num(v) })} /></label>
@@ -446,10 +450,11 @@ function ProductionTab({ project, index, g, materials, clearStart, clearEnd }: {
   const layout = computeLayout(project);
   const li = layout.items[index];
   const infill = useMemo(() => {
-    const specCtx: SpecContext = ({ modelId: g.infillModelId, slopeFactor: 1, widthMm: gateSpecWidth(g, li.clearWidth), heightMm: leafHeightOf(g), axisMm: li.axisEnd - li.axisStart, params: g.params, doubleGate: g.gateType === 'double', gate: true, leafWidthsMm: g.gateType === 'double' ? gateLeafPoses(g, clearStart, clearEnd, 1).map((q) => q.widthMm) : undefined });
+    const specCtx: SpecContext = ({ modelId: g.infillModelId, slopeFactor: 1, widthMm: gateSpecWidth(g, li.clearWidth), heightMm: leafHeightOf(g), axisMm: li.axisEnd - li.axisStart, params: g.params, doubleGate: g.gateType === 'double', gate: true, leafWidthsMm: g.gateType === 'double' ? gateLeafPoses(g, clearStart, clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: designHingeCount(g, li.clearWidth) ?? undefined });
     // isti materijal u više delova specifikacije sabira se u jedan red; redovi bez količine se ne prikazuju
     const acc = new Map<string, { name: string; qty: number; unit: string; kgPerM?: number; meters: number }>();
-    for (const ev of evaluateItemSpec(specFor(g.infillModelId, useAppStore.getState().settings.modelSpecs), specCtx)) {
+    // isto kao obračun i krojna lista: sa ojačanjem se delovi računaju sa crteža (bočni U profili presečeni na cevi)
+    for (const ev of evaluateItemParts(g.infillModelId, useAppStore.getState().settings.modelSpecs, specCtx)) {
       if (!(ev.materialQty > 1e-6)) continue;
       const m = materials.find((x) => x.id === ev.part.materialId);
       const key = m?.id ?? ev.part.name;

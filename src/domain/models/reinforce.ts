@@ -1,7 +1,9 @@
 import { partBounds, type CustomModel, type CustomPart } from './custom';
 import { materialShape, sectionFace } from './materialShape';
 import { suggestFrameMaterial } from './gateFrame';
+import { barGroup, barLayoutInfo, layoutBars } from './guides';
 import type { Material } from './types';
+import { bodyParts, isPairHardware, type PairLayout } from './pairHardware';
 
 /**
  * Ojačanje platna kvadratnim cevima: uspravne cevi dele široko platno na više manjih (automatski na svakih 2,5 m širine), a vodoravna
@@ -145,20 +147,22 @@ export function planReinforce(scaled: CustomModel, cfg: Reinforce | undefined, m
   const Lb = sideL ? boundsOf(sideL) : null; const Rb = sideR ? boundsOf(sideR) : null;
   const guided = !!(vCount && sideL && sideR && Lb && Rb && Lb.x1 <= Rb.x0);
   const Lw = guided ? Lb!.x1 - Lb!.x0 : 0; const Rw = guided ? Rb!.x1 - Rb!.x0 : 0;
+  // ceo stub vođica (i komadi presečeni vodoravnim ojačanjem): k-ti komad leve/desne vođice ima svoju kopiju uz uspravnu cev
+  const column = (side: CustomPart, b: { x0: number; x1: number }) => scaled.parts.filter((p) => {
+    if (p.materialId !== side.materialId || Math.abs(Math.sin((p.angleDeg * Math.PI) / 180)) < 0.99) return false;
+    const q = boundsOf(p); return !!q && Math.abs(q.x0 - b.x0) < 0.5 && Math.abs(q.x1 - b.x1) < 0.5;
+  });
+  const colL = guided ? column(sideL!, Lb!) : []; const colR = guided ? column(sideR!, Rb!) : [];
+  const suffix = (k: number) => (k > 0 ? String(k + 1) : '');
   if (guided) {
-    // ceo stub vođica (i komadi presečeni vodoravnim ojačanjem) se kopira
-    const column = (side: CustomPart, b: { x0: number; x1: number }) => scaled.parts.filter((p) => {
-      if (p.materialId !== side.materialId || Math.abs(Math.sin((p.angleDeg * Math.PI) / 180)) < 0.99) return false;
-      const q = boundsOf(p); return !!q && Math.abs(q.x0 - b.x0) < 0.5 && Math.abs(q.x1 - b.x1) < 0.5;
-    });
     const copy = (p: CustomPart, id: string, dx: number): CustomPart => {
       const { guides: _g, nests: _n, splitOf: _s, fit: _f, autoGuides: _a, ...rest } = p;
       return { ...rest, id, x: r1(p.x + dx) };
     };
     const len = new Map<number, number>();
     centers.forEach((xc, i) => {
-      column(sideR!, Rb!).forEach((p, k) => { parts.push(copy(p, `rf_u${i + 1}_l${k ? k + 1 : ''}`, xc - fw / 2 - Rb!.x1)); len.set(p.lengthMm, (len.get(p.lengthMm) ?? 0) + 1); });
-      column(sideL!, Lb!).forEach((p, k) => { parts.push(copy(p, `rf_u${i + 1}_r${k ? k + 1 : ''}`, xc + fw / 2 - Lb!.x0)); len.set(p.lengthMm, (len.get(p.lengthMm) ?? 0) + 1); });
+      colR.forEach((p, k) => { parts.push(copy(p, `rf_u${i + 1}_l${k ? k + 1 : ''}`, xc - fw / 2 - Rb!.x1)); len.set(p.lengthMm, (len.get(p.lengthMm) ?? 0) + 1); });
+      colL.forEach((p, k) => { parts.push(copy(p, `rf_u${i + 1}_r${k ? k + 1 : ''}`, xc + fw / 2 - Lb!.x0)); len.set(p.lengthMm, (len.get(p.lengthMm) ?? 0) + 1); });
     });
     [...len.entries()].forEach(([l, n], i) => rows.push({ key: `u${i}`, name: 'Bočni U profil uz uspravnu cev', materialId: sideR!.materialId, qty: n, lengthMm: r1(l), role: 'Bočni U profil uz uspravnu cev' }));
   }
@@ -187,7 +191,9 @@ export function planReinforce(scaled: CustomModel, cfg: Reinforce | undefined, m
       const b = partBounds(p, sh);
       const pieces: [number, number][] = [];
       const sides = sideIds.get(p.id);
-      const inGuides = guided && sides?.[0] === sideL!.id && sides?.[1] === sideR!.id;
+      // prečka u bočnim vođicama (i iznad vodoravnog ojačanja, u gornjim komadima vođica)
+      const kL = sides ? colL.findIndex((q) => q.id === sides[0]) : -1; const kR = sides ? colR.findIndex((q) => q.id === sides[1]) : -1;
+      const inGuides = guided && kL >= 0 && kR >= 0;
       // prečka ulazi u U profil uz cev isto koliko i u bočni: u levi (kopija desne vođice) koliko u desnu, u desni koliko u levu
       const insL = inGuides ? Lb!.x1 - b.x0 : 0; const insR = inGuides ? b.x1 - Rb!.x0 : 0;
       const before = inGuides ? Rw - insR : 0; const after = inGuides ? Lw - insL : 0;
@@ -195,8 +201,8 @@ export function planReinforce(scaled: CustomModel, cfg: Reinforce | undefined, m
       let s = b.x0; let left = sides?.[0] ?? '';
       centers.forEach((xc, i) => {
         if (xc - fw / 2 - before > s + 0.5 && xc + fw / 2 + after < b.x1 - 0.5) {
-          pieces.push([s, xc - fw / 2 - before]); ids.push([left, `rf_u${i + 1}_l`]);
-          s = xc + fw / 2 + after; left = `rf_u${i + 1}_r`;
+          pieces.push([s, xc - fw / 2 - before]); ids.push([left, `rf_u${i + 1}_l${suffix(kR)}`]);
+          s = xc + fw / 2 + after; left = `rf_u${i + 1}_r${suffix(kL)}`;
         }
       });
       pieces.push([s, b.x1]); ids.push([left, sides?.[1] ?? '']);
@@ -270,7 +276,71 @@ export function addDivider(model: CustomModel, materials: Material[], opts: { ma
     return Math.min(b.y1, hi) - Math.max(b.y0, lo) > 0.5;
   };
   const tube: CustomPart = { id: opts.id, materialId: mat.id, x: r1(x0), y: r1(yc - (e.u0 + e.u1) / 2), lengthMm: r1(x1 - x0), angleDeg: 0, rot: 0, z, divider: true };
-  return { model: cutGuidesAtDividers({ ...model, parts: [...model.parts.filter((p) => !covered(p)), tube] }, materials), id: tube.id };
+  // raspored prečki pre cevi: odstojanja od vrha i dna i razmak (prečke ispod i iznad cevi dobijaju isti raspored u svom polju)
+  const before = bar ? barLayoutInfo(model, bar, materials) : null;
+  const cut = cutGuidesAtDividers({ ...model, parts: [...model.parts.filter((p) => !covered(p)), tube] }, materials);
+  return { model: before ? spaceAroundDivider(cut, materials, lo, hi, before) : cut, id: tube.id };
+}
+
+/**
+ * Prečke uz novo ojačanje se razmiču da cev stane: polje ispod cevi i polje iznad nje dobijaju raspored kao ceo niz pre cevi — od cevi
+ * do najbliže prečke isto odstojanje kao od vrha (odnosno dna) ispune, a razmak između prečki najmanje kao pre. Broj prečki u polju je
+ * koliko staje. Prečke koje nisu u U profilima i polja bez prečki ostaju kakva su.
+ */
+function spaceAroundDivider(model: CustomModel, materials: Material[], lo: number, hi: number, before: { top: number; bottom: number; gap: number | null; h: number; lufta: CustomPart['lufta'] }): CustomModel {
+  const g = before.gap ?? Math.max(0, Math.min(before.top, before.bottom));
+  let out = model;
+  for (const side of ['below', 'above'] as const) {
+    const lead = out.parts.find((p) => {
+      if (!p.guides || p.divider) return false;
+      const grp = barGroup(out, p, materials);
+      if (!grp || !grp.bars.length) return false;
+      return side === 'below' ? Math.abs(grp.yTop - lo) < 1 : Math.abs(grp.yBot - hi) < 1;
+    });
+    if (!lead) continue;
+    const info = barLayoutInfo(out, lead, materials);
+    if (!info || info.mixed) continue;
+    const top = side === 'below' ? before.top : info.top;
+    const bottom = side === 'above' ? before.bottom : info.bottom;
+    const room = info.H - top - bottom;
+    if (room < info.h) continue;
+    const count = Math.max(1, Math.floor((room + g) / (info.h + g) + 1e-6));
+    const r = layoutBars(out, lead.id, materials, { count, top, bottom, gap: g, auto: 'gap', lufta: before.lufta ?? info.lufta, countChange: count !== info.count });
+    if (!('error' in r)) out = r.model;
+  }
+  return out;
+}
+
+/**
+ * Dvokrilna kapija (dva krila u jednom crtežu): ojačanje se dodaje u izabrana krila (podrazumevano oba), na istoj visini. Svako krilo se
+ * obrađuje posebno (pomereno na početak, sa svojom širinom), pa cev ide između bočnih strana tog krila; okov para i krilo koje nije izabrano
+ * ostaju nepromenjeni.
+ */
+export function addDividerToLeaves(model: CustomModel, materials: Material[], l: PairLayout, opts: { materialId?: string; yMm?: number; ids: [string, string]; sides?: { left: boolean; right: boolean } }): { model: CustomModel; ids: string[] } | { error: string } {
+  const sides = opts.sides ?? { left: true, right: true };
+  if (!sides.left && !sides.right) return { error: 'Izaberite bar jedno krilo za ojačanje.' };
+  const { left, right } = bodyParts(model.parts, materials, l);
+  const hardware = model.parts.filter((p) => isPairHardware(p, materials));
+  const x0R = l.leftMm + l.gapMm;
+  const leaves = [{ parts: left, x0: 0, w: l.leftMm, id: opts.ids[0], on: sides.left }, { parts: right, x0: x0R, w: l.rightMm, id: opts.ids[1], on: sides.right }];
+  const out: CustomPart[] = [];
+  const ids: string[] = [];
+  let yMm = opts.yMm;
+  for (const lf of leaves) {
+    if (!lf.on) { out.push(...lf.parts); continue; }
+    const local: CustomModel = { ...model, widthMm: lf.w, parts: lf.parts.map((p) => ({ ...p, x: p.x - lf.x0 })) };
+    const r = addDivider(local, materials, { materialId: opts.materialId, yMm, id: lf.id });
+    if ('error' in r) return r;
+    // drugo krilo dobija ojačanje na istoj visini kao prvo (osa cevi)
+    if (yMm === undefined) {
+      const t = r.model.parts.find((p) => p.id === r.id)!;
+      const sh = materialShape(materials.find((m) => m.id === t.materialId)!);
+      if (sh.type === 'linear') { const b = partBounds(t, sh); yMm = (b.y0 + b.y1) / 2; }
+    }
+    out.push(...r.model.parts.map((p) => ({ ...p, x: r1(p.x + lf.x0) })));
+    ids.push(r.id);
+  }
+  return { model: { ...model, parts: [...out, ...hardware] }, ids };
 }
 
 /**
@@ -295,12 +365,13 @@ export function cutGuidesAtDividers(model: CustomModel, materials: Material[]): 
     return { ...p, x: r1(p.x + (left.x1 - b.x0)), lengthMm: r1(right.x0 - left.x1) };
   });
   if (stretched.some((p, i) => p !== model.parts[i])) model = { ...model, parts: stretched };
-  // 1) spajanje: gornji komad se vraća u donji (dužina do kraja gornjeg), veze prečki na gornji idu na donji
+  // 1) spajanje: gornji komadi se vraćaju u donji (dužina do kraja najvišeg komada; sa više ojačanja profil ima više komada),
+  // veze prečki na gornje komade idu na donji
   const tops = model.parts.filter((p) => p.splitOf && model.parts.some((q) => q.id === p.splitOf));
   const back = new Map(tops.map((p) => [p.id, p.splitOf!]));
   let parts = model.parts.filter((p) => !back.has(p.id)).map((p) => {
-    const top = tops.find((t) => t.splitOf === p.id);
-    const out = top ? { ...p, lengthMm: r1(top.y + top.lengthMm - p.y) } : p;
+    const mine = tops.filter((t) => t.splitOf === p.id);
+    const out = mine.length ? { ...p, lengthMm: r1(Math.max(p.y + p.lengthMm, ...mine.map((t) => t.y + t.lengthMm)) - p.y) } : p;
     return out.guides && out.guides.some((g) => back.has(g)) ? { ...out, guides: out.guides.map((g) => back.get(g) ?? g) as [string, string] } : out;
   });
   // 2) sečenje na svakom ojačanju koje prolazi kroz uspravni U profil

@@ -44,9 +44,10 @@ function Hinges({ x, y, w, h, side, gate, clearX, clear }: { x: number; y: numbe
   const cx = axis !== null && clearX !== undefined && clear !== undefined ? (side === 'left' ? clearX + axis : clearX + clear - axis) : side === 'left' ? x : x + w;
   const nH = Math.max(1, Math.round(val('hingeCount') ?? hingeCountFor(w, h)));
   const spacing = val('hingeSpacing'); const top = val('hingeTop');
+  // bez razmaka i gornje šarke: šarke ravnomerno između 12 % i 88 % visine krila (i kad je zadat samo broj šarki)
   const cys = r && (spacing !== null || top !== null)
     ? hingePositions(h, nH, spacing, top).map((mm) => y + mm)
-    : [0.12, 0.88].map((t) => y + h * t);
+    : (nH === 1 ? [0.5] : Array.from({ length: nH }, (_, j) => 0.12 + (0.76 * j) / (nH - 1))).map((t) => y + h * t);
   const metal = '#8d97a3';
   return (
     <g fill={metal} stroke="#1b1f24" strokeWidth="3">

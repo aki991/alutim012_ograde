@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { GateSketchSvg } from '../components/gates/GateSketch';
-import { gateHingeQty } from '../domain/gates/hingeRule';
+import { gateHingeQty, hardwareQty } from '../domain/gates/hingeRule';
 import { DIM_BY_KEY, dimsFor, emptyDesign, fmt, HW_ROLE_LABELS, missingHardware, HW_STATUS_LABELS, ORIGIN_LABELS, resolveGate, STATUS_LABELS, SYSTEM_LABELS, systemOf, VIEW_LABEL } from '../domain/gates/design';
 import { computeLayout } from '../domain/geometry/layout';
 import { FENCE_MODELS } from '../domain/models/catalog';
@@ -59,7 +59,7 @@ export async function buildGatePdfBlob(project: Project, itemId: string, _materi
       },
       { text: 'Okovi', bold: true, margin: [0, 8, 0, 3] },
       d.hardware.length || miss.length ? {
-        table: { headerRows: 1, widths: [80, '*', 30, '*'], body: [['Uloga', 'Naziv / šifra', 'Kom.', 'Granice / status'].map((t) => cell(t, { bold: true })), ...[...d.hardware.map((x) => [cell(HW_ROLE_LABELS[x.role]), cell(`${x.name}${x.code ? ` (${x.code})` : ' (bez fabričke šifre)'}${x.supplier ? ` · ${x.supplier}` : ''}`), cell(String(x.qty)), cell(`${x.minGapMm !== undefined ? `min ${x.minGapMm} mm ` : ''}${x.maxGapMm !== undefined ? `max ${x.maxGapMm} mm ` : ''}${x.nominalGapMm !== undefined ? `nom. ${x.nominalGapMm} mm ` : ''}· ${HW_STATUS_LABELS[x.status]}${x.doc ? ` · ${x.doc}` : ''}`)]), ...miss.map((r) => [cell(HW_ROLE_LABELS[r.role]), cell('nepoznata oznaka'), cell(String(r.qty)), cell('—')])]] },
+        table: { headerRows: 1, widths: [80, '*', 30, '*'], body: [['Uloga', 'Naziv / šifra', 'Kom.', 'Granice / status'].map((t) => cell(t, { bold: true })), ...[...d.hardware.map((x) => [cell(HW_ROLE_LABELS[x.role]), cell(`${x.name}${x.code ? ` (${x.code})` : ' (bez fabričke šifre)'}${x.supplier ? ` · ${x.supplier}` : ''}`), cell(String(hardwareQty(g, x, li.clearWidth))), cell(`${x.minGapMm !== undefined ? `min ${x.minGapMm} mm ` : ''}${x.maxGapMm !== undefined ? `max ${x.maxGapMm} mm ` : ''}${x.nominalGapMm !== undefined ? `nom. ${x.nominalGapMm} mm ` : ''}· ${HW_STATUS_LABELS[x.status]}${x.doc ? ` · ${x.doc}` : ''}`)]), ...miss.map((r) => [cell(HW_ROLE_LABELS[r.role]), cell('nepoznata oznaka'), cell(String(r.qty)), cell('—')])]] },
         layout: { hLineColor: () => LINE, vLineColor: () => LINE },
       } : { text: 'Okovi nisu zadati.', color: MUTED },
       { text: 'Provere i otvorene stavke', bold: true, margin: [0, 8, 0, 3] },

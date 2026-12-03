@@ -23,7 +23,8 @@ describe('radni nalog', () => {
     expect(wo.posts[0].where).toContain('Početak');
     expect(wo.posts[3].where).toContain('Kraj');
     expect(wo.summary).toMatchObject({ elements: 3, gates: 2, posts: 4 });
-    expect(wo.small.some((s) => s.name.toLowerCase().includes('šarka') && s.qty === 2)).toBe(true);
+    // pešačka 1000 × 1600: 3 šarke (visina krila preko 1500 mm), isto kao na crtežu
+    expect(wo.small.some((s) => s.name.toLowerCase().includes('šarka') && s.qty === 3)).toBe(true);
   });
 
   it('klizna kapija: klizanje umesto otvaranja i bez šarki; pešačka ima šarke i otvaranje', () => {

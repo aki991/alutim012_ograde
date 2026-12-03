@@ -12,7 +12,7 @@ import { Material } from '../models/types';
 import { evaluateItemParts, hasCustomSpec, materialName, type ModelSpecs, type SpecContext } from '../models/spec';
 import { isLouver08 } from './louverSpec';
 import { isRail04 } from './railSpec';
-import { gateHingeQty } from '../gates/hingeRule';
+import { designHingeCount, gateHingeQty, hardwareQty } from '../gates/hingeRule';
 import { HW_ROLE_LABELS, missingHardware, resolveGate, systemOf, unknownHwLabel } from '../gates/design';
 import { gateCutRows } from '../gates/production';
 import { resolveSliding, slidingBom, variantTitle } from '../gates/slidingAssembly';
@@ -76,7 +76,7 @@ export function buildCutList(project: Project, specs?: ModelSpecs, materials?: M
     }
     const slope = itemSlope(li);
     const stairNote = slope.factor > 1 ? `stepenište: krajevi pod uglom ${Math.round(slope.deg)}°` : '';
-    const specCtx: SpecContext = ({ modelId, slopeFactor: slope.factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined });
+    const specCtx: SpecContext = ({ modelId, slopeFactor: slope.factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
     const geo = computeInfill(modelId, it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, it.params.frameMm, it.params.barSizeMm, it.params.gapMm, it.params.barCount);
     if (geo.glass) {
       rows.push({ element: name, index: li.index, glass: true, part: 'Staklo', profile: FENCE_MODELS[modelId].parts.main, lengthMm: Math.round(geo.glass.w), qty: 1, note: slope.factor > 1 ? `paralelogram: ${Math.round(geo.glass.w)} mm horizontalno × ${Math.round(geo.glass.h)} mm vertikalno, nagib ${Math.round(slope.deg)}°` : `${Math.round(geo.glass.w)} × ${Math.round(geo.glass.h)} mm` });
@@ -140,12 +140,13 @@ export function buildHardwareList(project: Project, materials?: Material[]): Har
       return;
     }
     if (it.design) {
-      for (const h of it.design.hardware.filter((x) => x.name.trim())) rows.push({ element: el, item: `${HW_ROLE_LABELS[h.role]}: ${h.name}${h.code ? ` (${h.code})` : ''}`, qty: h.qty });
+      for (const h of it.design.hardware.filter((x) => x.name.trim())) rows.push({ element: el, item: `${HW_ROLE_LABELS[h.role]}: ${h.name}${h.code ? ` (${h.code})` : ''}`, qty: hardwareQty(it, h, layout.items[i].clearWidth) });
       // okov koji radnik nije upisao: nepoznata oznaka, sa količinom koja uz kapiju ide
       for (const r of missingHardware(it, systemOf(it), gateHingeQty(it, layout.items[i].clearWidth))) rows.push({ element: el, item: unknownHwLabel(r.role), qty: r.qty });
       return;
     }
-    const hinges = { pedestrian: 2, single: 2, double: 4, sliding: 0 }[it.gateType];
+    const hq = gateHingeQty(it, layout.items[i].clearWidth);
+    const hinges = it.gateType === 'sliding' ? 0 : it.gateType === 'double' ? hq.left + hq.right : hq.left;
     if (hinges) rows.push({ element: el, item: `Šarke (${it.hinge})`, qty: hinges });
     rows.push({ element: el, item: `Brava (${it.lock})`, qty: 1 });
     if (it.gateType === 'sliding') rows.push({ element: el, item: 'Točkići', qty: 2 });

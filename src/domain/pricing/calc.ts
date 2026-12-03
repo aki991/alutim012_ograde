@@ -10,7 +10,7 @@ import { CALC_RULES } from './rules';
 import { evaluateItemParts, hasCustomSpec, type ModelSpecs, type SpecContext } from '../models/spec';
 import { buildLouver08Sheet, FILL_PROFILES, GUIDE_PROFILES, isLouver08, louverSpecOf } from './louverSpec';
 import { buildRail04Sheet, isRail04, RAIL04 } from './railSpec';
-import { gateHingeQty } from '../gates/hingeRule';
+import { designHingeCount, gateHingeQty, hardwareQty } from '../gates/hingeRule';
 import { missingHardware, resolveGate, systemOf, unknownHwLabel, type HwRole } from '../gates/design';
 import { gateCutRows } from '../gates/production';
 import { resolveSliding, slidingBom, type SlidingBomItem } from '../gates/slidingAssembly';
@@ -65,8 +65,9 @@ export function gateBomLines(g: Gate, clearWidthMm: number, materials: Material[
     out.push({ group: 'Ramovi', materialId: r.materialId ?? `gate-m:${r.profile}`, qty: m, label: r.materialId ? undefined : `${r.profile}${r.code ? ` (${r.code})` : ''} — kapija`.trim() });
   }
   for (const h of g.design?.hardware ?? []) {
-    if (h.qty <= 0) continue;
-    out.push({ group: HW_GROUP[h.role], materialId: h.materialId ?? `gate-hw:${h.name}`, qty: h.qty, label: h.materialId ? undefined : `${h.name}${h.code ? ` (${h.code})` : ' (bez fabričke šifre)'}` });
+    const qty = hardwareQty(g, h, clearWidthMm);
+    if (qty <= 0) continue;
+    out.push({ group: HW_GROUP[h.role], materialId: h.materialId ?? `gate-hw:${h.name}`, qty, label: h.materialId ? undefined : `${h.name}${h.code ? ` (${h.code})` : ' (bez fabričke šifre)'}` });
   }
   // okov koji radnik nije upisao: red sa nepoznatom oznakom (bez cene), da se vidi da uz kapiju ide
   for (const r of missingHardware(g, systemOf(g), gateHingeQty(g, clearWidthMm))) out.push({ group: HW_GROUP[r.role], materialId: `gate-unknown:${r.role}`, qty: r.qty, label: unknownHwLabel(r.role) });
@@ -165,7 +166,7 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
     // krilo iz modela (nacrtano ili model ograde) ide po specifikaciji modela, kao kod ostalih kapija; klizni okov iz sklopa
     if (it.kind === 'gate' && it.sliding) { for (const l of slidingBomLines(it, li.clearWidth, materials)) add(l.group, l.materialId, l.qty, l.label, l.unit); if (!it.sliding.drawnLeaf) continue; }
     // elementi specifikacije modela (podrazumevani ili izmenjeni): količine i dužine po formulama
-    const specCtx: SpecContext = ({ modelId, slopeFactor: itemSlope(li).factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined });
+    const specCtx: SpecContext = ({ modelId, slopeFactor: itemSlope(li).factor, widthMm: it.kind === 'gate' ? gateSpecWidth(it, li.clearWidth) : li.clearWidth, heightMm: it.kind === 'gate' ? leafHeightOf(it) : it.heightMm, axisMm: li.axisEnd - li.axisStart, params: it.params, doubleGate: it.kind === 'gate' && it.gateType === 'double', gate: it.kind === 'gate', leafWidthsMm: it.kind === 'gate' && it.gateType === 'double' ? gateLeafPoses(it, li.clearStart, li.clearEnd, 1).map((q) => q.widthMm) : undefined, hingesPerLeaf: it.kind === 'gate' ? designHingeCount(it, li.clearWidth) ?? undefined : undefined });
     for (const ev of evaluateItemParts(modelId, specs, specCtx)) add(ev.part.group, ev.part.materialId, ev.materialQty,
       ev.part.materialId.startsWith('missing_joint_') ? ev.part.name : undefined);
 
@@ -174,7 +175,9 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
     } else if (it.kind === 'gate' && it.design) {
       for (const l of gateBomLines(it, li.clearWidth, materials)) add(l.group, l.materialId, l.qty, l.label);
     } else if (it.kind === 'gate') {
-      const hinges = CALC_RULES.hingesPerGate[it.gateType] ?? 0;
+      // isto kao na crtežu: po pravilu za veličinu krila (kod dvokrilne za svako krilo)
+      const hq = gateHingeQty(it, li.clearWidth);
+      const hinges = it.gateType === 'sliding' ? 0 : it.gateType === 'double' ? hq.left + hq.right : hq.left;
       add('Šarke', HINGE_MATERIAL[it.hinge], hinges);
       if (it.gateType !== 'sliding' || it.lock !== 'standard') add('Brave', LOCK_MATERIAL[it.lock], 1);
       else add('Brave', LOCK_MATERIAL.standard, 1);

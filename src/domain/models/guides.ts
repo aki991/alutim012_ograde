@@ -553,7 +553,8 @@ export type LayoutAuto = 'gap' | 'bottom' | 'top';
 /** Trenutni raspored grupe prečki: broj, odstojanje prve od vrha, poslednje od dna i prosečan razmak (bez vrednosti za jednu prečku). */
 export function barLayoutInfo(model: CustomModel, bar: CustomPart, materials: Material[]): (Omit<BarLayoutValues, 'gap'> & { H: number; h: number; gap: number | null; gapMin: number; lufta: Lufta; free: boolean; mixed: boolean }) | null {
   const grp = barGroup(model, bar, materials);
-  if (!grp) return null;
+  // prečka koja nije u svom polju (npr. vođice iz različitih polja) nema raspored
+  if (!grp || !grp.bars.length) return null;
   const shapeOf = shapeLookup(materials);
   const edge = (p: CustomPart) => { const x = sectionFace((shapeOf(p) as Extract<MatShape, { type: 'linear' }>).section, partAngle(p)); return { t: p.y + x.u1, b: p.y + x.u0 }; };
   const sumH = grp.hs ? grp.hs.reduce((a, b) => a + b, 0) : grp.bars.length * grp.h;

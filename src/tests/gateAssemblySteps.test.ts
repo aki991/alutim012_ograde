@@ -74,7 +74,7 @@ describe('radni nalog kapije: prvo ram, pa ispuna', () => {
     const frameV = leaf.parts.filter((p) => p.cut45 && p.angleDeg % 180 !== 0).map((p) => partBounds(p, materialShape(MODEL_MATERIALS.find((m) => m.id === p.materialId)!)));
     expect(bottom[0].a).toBeCloseTo(Math.min(...frameV.map((q) => q.x1)), 3);
     expect(bottom.reduce((n, d) => n + d.value, 0)).toBeCloseTo(Math.max(...frameV.map((q) => q.x0)) - Math.min(...frameV.map((q) => q.x1)), 0);
-    const h = b('rf_h1_1');
+    const h = b(leaf.parts.find((q) => q.divider)!.id); // vodoravna cev je ojačanje u crtežu
     expect(left).toHaveLength(3);
     expect(left[0].b).toBeCloseTo(h.y0, 3);
     expect(left[1].value).toBeCloseTo(h.y1 - h.y0, 1);
