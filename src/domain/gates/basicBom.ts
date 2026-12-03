@@ -1,7 +1,7 @@
 import { hingeCountFor } from './hingeRule';
 import { materialForRole, pairRoleOf, type PairRole } from '../models/pairHardware';
 import { materialShape } from '../models/materialShape';
-import { doubleGateSeed } from '../models/doubleGateSeed';
+import { defaultPairPick, doubleGateSeed } from '../models/doubleGateSeed';
 import { leafSeed } from '../models/leafSeed';
 import { sheetAreaMm2, type CustomModel, type CustomPart } from '../models/custom';
 import type { GateType, Material } from '../models/types';
@@ -53,4 +53,18 @@ export function basicGateRows(kind: GateType | SlidingPresetId, fenceId: string,
   const leaf = leafSeed(fenceId, list, materials, 'basic', 1000, 1500);
   if ('error' in leaf) return [];
   return [...groupParts(leaf.parts, materials), hwRow(materials, 'hinge', 'Šarka', 'Šarke', hingeCountFor(1000, 1500)), hwRow(materials, 'lock', 'Brava sa cilindrom i kvakom', 'Brave', 1)];
+}
+
+/**
+ * Okov osnovne kapije (bez upisanih mera kapije) osim šarki i brave — one prate izbor „Šarke“ i „Brava“ u projektu: kod dvokrilne kapije
+ * prihvatnik brave, podni prihvat zasuna i vertikalni podni zasun, po jedan, isti materijali kao u sastavnici kapije (prvi iz cenovnika
+ * za svaku ulogu). Okova kog nema u cenovniku nema ni u sastavnici.
+ */
+export function basicGateExtraHardware(gateType: GateType, materials: Material[]): { role: PairRole; materialId: string; name: string }[] {
+  if (gateType !== 'double') return [];
+  const { pick } = defaultPairPick(materials);
+  return (['strike', 'catch', 'bolt'] as const).flatMap((role) => {
+    const m = pick[role] ? materials.find((x) => x.id === pick[role]) : undefined;
+    return m ? [{ role, materialId: m.id, name: m.name }] : [];
+  });
 }

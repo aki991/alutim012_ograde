@@ -13,6 +13,7 @@ import { buildRail04Sheet, isRail04, RAIL04 } from './railSpec';
 import { designHingeCount, gateHingeQty, hardwareQty } from '../gates/hingeRule';
 import { missingHardware, resolveGate, systemOf, unknownHwLabel, type HwRole } from '../gates/design';
 import { gateCutRows } from '../gates/production';
+import { basicGateExtraHardware } from '../gates/basicBom';
 import { resolveSliding, slidingBom, type SlidingBomItem } from '../gates/slidingAssembly';
 import { leafHeightOf, slidingH } from '../gates/slidingLayout';
 import { measureFinishing, finishingArea, type FinishingSummary } from './finishing';
@@ -181,6 +182,8 @@ export function buildBom(project: Project, materials: Material[], specs?: ModelS
       add('Šarke', HINGE_MATERIAL[it.hinge], hinges);
       if (it.gateType !== 'sliding' || it.lock !== 'standard') add('Brave', LOCK_MATERIAL[it.lock], 1);
       else add('Brave', LOCK_MATERIAL.standard, 1);
+      // ostali okov iz sastavnice osnovne kapije (dvokrilna: prihvatnik brave, podni prihvat zasuna, vertikalni podni zasun)
+      for (const h of basicGateExtraHardware(it.gateType, materials)) add('Brave', h.materialId, 1);
       if (it.gateType === 'sliding') add('Točkići', 'mat_wheel', CALC_RULES.wheelsPerSlidingGate);
       if (it.automation) add('Automatika', MOTOR_MATERIAL[it.automationType], 1);
     }

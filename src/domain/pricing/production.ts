@@ -15,6 +15,7 @@ import { isRail04 } from './railSpec';
 import { designHingeCount, gateHingeQty, hardwareQty } from '../gates/hingeRule';
 import { HW_ROLE_LABELS, missingHardware, resolveGate, systemOf, unknownHwLabel } from '../gates/design';
 import { gateCutRows } from '../gates/production';
+import { basicGateExtraHardware } from '../gates/basicBom';
 import { resolveSliding, slidingBom, variantTitle } from '../gates/slidingAssembly';
 import { leafHeightOf, slidingH } from '../gates/slidingLayout';
 import { isSimulationMaterial } from '../models/productionPosts';
@@ -149,6 +150,8 @@ export function buildHardwareList(project: Project, materials?: Material[]): Har
     const hinges = it.gateType === 'sliding' ? 0 : it.gateType === 'double' ? hq.left + hq.right : hq.left;
     if (hinges) rows.push({ element: el, item: `Šarke (${it.hinge})`, qty: hinges });
     rows.push({ element: el, item: `Brava (${it.lock})`, qty: 1 });
+    // ostali okov iz sastavnice osnovne kapije (dvokrilna: prihvatnik brave, podni prihvat zasuna, vertikalni podni zasun)
+    for (const h of basicGateExtraHardware(it.gateType, materials ?? [])) rows.push({ element: el, item: h.name, qty: 1 });
     if (it.gateType === 'sliding') rows.push({ element: el, item: 'Točkići', qty: 2 });
     if (it.automation) rows.push({ element: el, item: `Automatika (${it.automationType})`, qty: 1 });
   });
