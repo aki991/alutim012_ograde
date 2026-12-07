@@ -1,11 +1,12 @@
 import { tolFormula } from './tolerance';
+import { ARCH_PREVIEW_ID, archModelAt, defaultArch, setArchMaterials } from '../gates/archGate';
 import { profileCutData } from './profileCuts';
 import { applyCornerCut } from './cornerCut';
 import { endsLabel } from '../pricing/cutEnds';
 import { setRailingRangeProvider } from '../geometry/layout';
 import { FEATURES } from '../../config/features';
 import { defaultModelId, FENCE_MODEL_LIST, FENCE_MODELS, REMOVED_MODELS, setDefaultModelProvider, setGateFenceResolver, type FenceModelDef } from './catalog';
-import { endCutsKey, guideIdsOf, hasAngledEnds, miterEndsOf, partBounds, resolveParts, sheetAreaMm2, type CustomModel, type CustomPart, type ResolvedPart } from './custom';
+import { arcGeom, endCutsKey, partCutLength, guideIdsOf, hasAngledEnds, miterEndsOf, partBounds, resolveParts, sheetAreaMm2, type CustomModel, type CustomPart, type ResolvedPart } from './custom';
 import { applyGuides, barLayoutInfo, guidesOf, scaleWithGuides } from './guides';
 import { anchoredLengthFormula, anchoredModel } from './anchored';
 import { isFramePart, resizeWithFrame } from './frame';
@@ -48,10 +49,13 @@ export function registerCustomModels(models: CustomModel[] | undefined, material
   for (const id of REG.keys()) delete all[id];
   REG.clear();
   MATERIALS = materials;
+  setArchMaterials(materials);
   if (terraceIds) { TERRACE_SHARED.clear(); terraceIds.forEach((id) => TERRACE_SHARED.add(id)); }
   // dvokrilna kapija nacrtana kao dva krila: u projektu važi crtež jednog krila (okov kapije crta projekat)
   // ojačanje ugrađeno u crtež kapije (cevi i presečene prečke) se uklanja: projekat ga računa za stvarnu širinu krila
-  for (const m of models ?? []) { if (m.derivedFrom) continue; const r = unbakeReinforce(m.gate?.leaves || m.gate?.hwDrawn ? leafOfPair(m, materials) : m); REG.set(m.id, r); all[m.id] = defOf(r); }
+  for (const m of models ?? []) { if (m.derivedFrom) continue; if (m.arch) { const r = archModelAt(m, m.widthMm, m.heightMm, materials); REG.set(m.id, r); all[m.id] = defOf(r); continue; } const r = unbakeReinforce(m.gate?.leaves || m.gate?.hwDrawn ? leafOfPair(m, materials) : m); REG.set(m.id, r); all[m.id] = defOf(r); }
+  // krilo lučne klizne kapije sa polaznim podešavanjima: sličice u katalogu i na stranici Modeli kapija (ne čuva se u podešavanjima)
+  if (!REG.has(ARCH_PREVIEW_ID)) { const r = archModelAt({ id: ARCH_PREVIEW_ID, name: 'Lučna klizna kapija', kind: 'gate', archAuto: true, arch: defaultArch(), widthMm: 3000, heightMm: 1500, color: 'RAL 7016', parts: [], updatedAt: '' }, 3000, 1500, materials); REG.set(ARCH_PREVIEW_ID, r); all[ARCH_PREVIEW_ID] = defOf(r); }
   // Varijante ostaju u registru i kad se odštikliraju, da postojeći projekti zadrže svoj crtež.
   const yard = [...FENCE_MODEL_LIST.filter((d) => !d.terrace), ...[...REG.values()].filter((m) => m.kind === 'fence')];
   for (const source of yard) {
@@ -113,6 +117,8 @@ export const allFenceModels = (keep?: string, family?: 'terrace' | 'yard'): Fenc
  * U profile, a uglovi bi se razmakli): ram zadržava debljinu, a platno unutar njega se razvlači, kao pri izmeni mera u crtanju.
  */
 export function scaledModel(m: CustomModel, widthMm: number, heightMm: number, slats?: SlatOverride, slopeFactor = Math.hypot(1, slats?.stairTan ?? 0)): CustomModel {
+  // lučna kapija: krilo se sastavlja iznova za svaku meru (luk, uspravne i Γ vođica prate širinu i visinu)
+  if (m.arch) return archModelAt(m, widthMm, heightMm, MATERIALS);
   const glass = (model: CustomModel) => m.glassRailing ? syncGlassRailing(model, MATERIALS, { toleranceMm: slats?.glassToleranceMm, slopeFactor, stairTan: slats?.stairTan,
     ends: { start: slats?.stairGlassStartMm, end: slats?.stairGlassEndMm } }) : model;
   const finish = (model: CustomModel) => rigidTerracePipes(glass(model), MATERIALS, slats?.stairTan);
@@ -223,8 +229,8 @@ export function customDividerYs(modelId: string, widthMm: number, heightMm: numb
 
 /** razvučen model sa ojačanjem (cevi koje dele široko platno i vodoravna cev); za prikaz i krojnu listu elementa u projektu */
 export function scaledWithReinforce(m: CustomModel, widthMm: number, heightMm: number, slats?: SlatOverride): CustomModel {
-  // ograda za terasu nema ojačanje cevima (stubove i prečke crta sam model)
-  if (m.kind === 'terrace') return scaledModel(m, widthMm, heightMm, slats);
+  // ograda za terasu nema ojačanje cevima (stubove i prečke crta sam model); lučna kapija ima svoje uspravne i luk
+  if (m.kind === 'terrace' || m.arch) return scaledModel(m, widthMm, heightMm, slats);
   // vodoravna cev je ojačanje u crtežu (prečke se raspoređuju oko nje); uspravne cevi se dodaju posle razvlačenja
   const div = withProjectDividers(m, heightMm, slats?.reinforce);
   const base = div ?? m;
@@ -236,14 +242,14 @@ export function scaledWithReinforce(m: CustomModel, widthMm: number, heightMm: n
 /** redovi krojne liste za ojačanje platna zadate veličine (prazno kad ga nema ili model nije nacrtan) */
 export function customReinforceRows(modelId: string, widthMm: number, heightMm: number, slats?: SlatOverride): ReinforceRow[] {
   const m = REG.get(modelId);
-  if (!m || m.kind === 'terrace') return [];
+  if (!m || m.kind === 'terrace' || m.arch) return [];
   return planReinforce(scaledModel(m, widthMm, heightMm, slats), slats?.reinforce, MATERIALS)?.rows ?? [];
 }
 
 /** uspravne cevi koje seku prečke: broj i širina cevi (null kad ih nema); prečke se u krojnoj listi dele na n + 1 komada */
 export function customReinforceSplit(modelId: string, widthMm: number, heightMm: number, slats?: SlatOverride): { n: number; tubeW: number; gapW: number; cuts: Map<string, [number, number][]> } | null {
   const m = REG.get(modelId);
-  if (!m || m.kind === 'terrace') return null;
+  if (!m || m.kind === 'terrace' || m.arch) return null;
   const plan = planReinforce(scaledModel(m, widthMm, heightMm, slats), slats?.reinforce, MATERIALS);
   return plan && plan.vCount > 0 ? { n: plan.vCount, tubeW: plan.tubeW, gapW: plan.gapW, cuts: plan.cuts } : null;
 }
@@ -251,7 +257,7 @@ export function customReinforceSplit(modelId: string, widthMm: number, heightMm:
 /** broj uspravnih cevi ojačanja i unutrašnja visina platna zadate veličine (za prikaz u podešavanjima) */
 export function customReinforceInfo(modelId: string, widthMm: number, heightMm: number, slats?: SlatOverride): { vCount: number; innerHeightMm: number; materialId: string | null } | null {
   const m = REG.get(modelId);
-  if (!m) return null;
+  if (!m || m.arch) return null;
   const s = scaledModel(m, widthMm, heightMm, slats);
   const plan = planReinforce(s, { ...slats?.reinforce, hYs: slats?.reinforce?.hYs ?? [] }, MATERIALS);
   return plan ? { vCount: plan.vCount, innerHeightMm: plan.inner.y1 - plan.inner.y0, materialId: plan.materialId } : { vCount: 0, innerHeightMm: s.heightMm, materialId: null };
@@ -439,6 +445,8 @@ function specKey(m: CustomModel, p: CustomPart, guideIds: Set<string>) {
     const framed = m.parts.some(isFramePart) ? framedLengthFormula(m, p) : null;
     lengthMm = framed ?? (anchoredGuides ?`${r1(p.lengthMm)}+1*(W-${m.widthMm})` : g ? `${r1(p.lengthMm)}+${r1(m.parts.find((x) => x.id === g[1].id)!.x - m.parts.find((x) => x.id === g[0].id)!.x)}*(W/${m.widthMm}-1)`
       : (refillsVBars(m) && !m.parts.some(isFramePart) && anchoredLengthFormula(m, p, repeatOffIds(m, MATERIALS).has(p.id))) || (Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a)) ? `${r1(p.lengthMm)}*W/${m.widthMm}` : `${r1(p.lengthMm)}*H/${m.heightMm}`));
+    // savijena cev: seče se na razvijenu dužinu luka (po sredini preseka), pa se savija
+    if (p.arcSagMm && shape?.type === 'linear') lengthMm = String(r1(partCutLength(p, shape)));
     // deo rama: širina profila u ravni spoja (okretanje preseka) određuje koliko komadi mogu da dele kosi rez
     miterMm = p.cut45 && shape?.type === 'linear' ? sectionFace(shape.section, p.rot).face : undefined;
     const me = miterEndsOf(p);
@@ -458,7 +466,7 @@ export function customPartRoles(m: CustomModel): Map<string, string> {
   const sides = new Map<string, Set<string>>();
   for (const i of info) { const s = sides.get(i.key) ?? new Set<string>(); if (i.role.side) s.add(i.role.side); sides.set(i.key, s); }
   // ojačanje platna (cevi koje dodaje projekat) ima svoj naziv u tabeli i na crtežu
-  return new Map(info.map((i) => [i.p.id, i.p.id.startsWith('rf_v') ? 'Ojačanje — uspravna cev' : (i.p.id.startsWith('rf_h') || i.p.divider) ? 'Ojačanje — vodoravna cev' : roleLabel(i.role.kind, sides.get(i.key)!)]));
+  return new Map(info.map((i) => [i.p.id, i.p.roleName ? i.p.roleName : i.p.id.startsWith('rf_v') ? 'Ojačanje — uspravna cev' : (i.p.id.startsWith('rf_h') || i.p.divider) ? 'Ojačanje — vodoravna cev' : roleLabel(i.role.kind, sides.get(i.key)!)]));
 }
 
 /**
@@ -490,7 +498,9 @@ export function customSpec(m: CustomModel, placed = false): SpecPart[] {
     const plumbNote = cutAngle !== undefined && !p.cut45 ? `donji kraj sečen koso (pad terena), pod ${String(Math.round(cutFromH * 10) / 10).replace('.', ',')}° od vodoravne; dužina je duža ivica`
       : p.plumbEnds && !p.cut45 && p.angleDeg % 180 !== 0 ? `kos profil (pad terena): oba kraja sečena uspravno, pod ${String(Math.round(Math.abs(90 - (((p.angleDeg % 180) + 180) % 180)) * 10) / 10).replace('.', ',')}° od ose; dužina je dužina ivice` : null;
     const tilt = p.cut45 && !p.heightMm ? (miterEnds ? `ram: rez 45° samo na ${miterEnds[0] && miterEnds[1] ? 'oba kraja' : miterEnds[0] || miterEnds[1] ? 'jednom kraju (ugao rama), drugi je ravan' : 'ugaonim krajevima — nema ih, ravni rezovi'}; dužina je spoljna mera` : 'ram: rez 45° na oba kraja; dužina je spoljna mera') : p.tiltDeg ? `koso: nagib ${String(Math.round(Math.abs(p.tiltDeg) * 100) / 100).replace('.', ',')}° od ravni ograde` : '';
-    const cutNote = cutData ? `Rezovi na početku / kraju: ${endsLabel(cutData.ends)} prema osi profila; dužina je najveća mera komada.` : null;
+    const ag = p.arcSagMm ? arcGeom(p) : null;
+    const cutNote = ag ? `savija se u luk: tetiva ${Math.round(ag.c)} mm, strela ${Math.round(Math.abs(ag.s))} mm (R ≈ ${Math.round(ag.R)} mm, osa); krajevi uspravno uz bočne stranice; dužina je razvijena dužina luka`
+      : cutData ? `Rezovi na početku / kraju: ${endsLabel(cutData.ends)} prema osi profila; dužina je najveća mera komada.` : null;
     const row = rows.get(key) ?? { id: `cs_${rows.size}`, name, materialId: p.materialId, group, qty: '0', lengthMm, enabled: true, n: 0, area: 0, ...(miterMm ? { miterMm } : {}), ...(miterEnds ? { miterEnds } : {}), ...(role ? { role } : {}), ...(cutData ?? {}), ...(cutNote ?? plumbNote ?? tilt ? { note: cutNote ?? plumbNote ?? tilt } : {}) };
     row.n += 1; row.area += sheetAreaMm2(p) / 1e6;
     rows.set(key, row);

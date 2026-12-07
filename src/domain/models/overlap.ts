@@ -71,7 +71,8 @@ interface Box { zp: boolean; id: string; corners: [number, number][]; axes: [num
 function boxOf(p: CustomPart, materials: Map<string, Material>): Box | null {
   const m = materials.get(p.materialId);
   const shape = m ? materialShape(m) : null;
-  if (!shape || shape.type !== 'linear') return null;
+  // savijena cev (luk) ne ulazi u proveru preklapanja pravih profila
+  if (!shape || shape.type !== 'linear' || p.arcSagMm) return null;
   const e = sectionFace(shape.section, partAngle(p));
   const a = (p.angleDeg * Math.PI) / 180;
   const c = Math.cos(a); const s = Math.sin(a);

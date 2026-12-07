@@ -416,7 +416,8 @@ export const fenceModelOfGate = (g: GateFenceSource): FenceModelId => gateFenceR
 export function projectModelId(items: ReadonlyArray<{ kind: string; modelId?: FenceModelId; infillModelId?: FenceModelId; design?: GateFenceSource['design'] }>): FenceModelId | null {
   for (const it of items) {
     if (it.kind === 'fence' && it.modelId) return it.modelId;
-    if (it.kind === 'gate' && it.infillModelId) return fenceModelOfGate({ infillModelId: it.infillModelId, design: it.design });
+    // krilo lučne klizne kapije je model kapije, a ne ograde projekta
+    if (it.kind === 'gate' && it.infillModelId && !String(it.infillModelId).startsWith('cm_arch_')) return fenceModelOfGate({ infillModelId: it.infillModelId, design: it.design });
   }
   return null;
 }

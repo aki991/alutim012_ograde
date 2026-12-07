@@ -17,7 +17,7 @@ import { GlbBoundary, GlbLeaf } from './GlbLeaf';
 import { PanelBody } from './PanelBody';
 import { RadiusGateMesh } from './RadiusGateMesh';
 import { customPartsFor, isCustomModel } from '../../../domain/models/customRegistry';
-import { zExtent, zExtentTop } from '../../../domain/models/custom';
+import { zBody, zExtent, zExtentTop } from '../../../domain/models/custom';
 import { boxGeometry, darkMaterial, steelMaterial } from './materials';
 
 /** delovi krila koji dolaze iz modela (ne iz sklopa): u 3D se ne crtaju iz sklopa */
@@ -74,16 +74,18 @@ function SwingOrSlideMesh({ gate, li, showZones, postWidthMm = 0 }: GateMeshProp
   const leafZ = useMemo(() => {
     if (!gate.sliding || !isCustomModel(gate.infillModelId)) return null;
     const ps = customPartsFor(gate.infillModelId, li.clearWidth, leafH, hwHex);
-    const all = zExtent(ps); if (!all) return null;
-    // valjci vođice leže na gornji deo krila (gornja prečka), koji može biti tanji od najdubljeg profila
+    const all = zBody(ps); if (!all) return null;
+    // valjci vođice leže na gornji deo krila (gornja prečka), koji može biti tanji od najdubljeg profila; kod lučne kapije na uspravni krak Γ
     const top = zExtentTop(ps, leafH) ?? all;
     return { depth: all.depth, guideHalf: top.depth / 2, guideOff: top.mid - all.mid };
   }, [gate.sliding, gate.infillModelId, li.clearWidth, leafH, hwHex]);
   const LEAF_HALF = leafZ ? Math.max(15, leafZ.depth / 2) : 25;
-  const guideProps = leafZ ? { guideHalf: leafZ.guideHalf, guideOff: leafZ.guideOff } : {};
+  const guideProps = leafZ ? { guideHalf: leafZ.guideHalf, guideOff: leafZ.guideOff, guideUnder: Boolean(gate.sliding?.arch?.guide.on) } : {};
   const rollerMm = gate.sliding ? dimOf(gate.sliding, 'guide.rollerD') ?? 36 : 0;
   // krilo klizi sa strane dvorišta (−Z), iza stubova gledano sa ulice: slideZ je negativan, slideMag je rastojanje od ose stubova do sredine krila
-  const slideMag = sl ? Math.max(SLIDE_Z_MIN, (postWidthMm / 2 + rollerMm + 14 + LEAF_HALF) / 1000) : SLIDE_Z_MIN;
+  // lučna kapija: Γ vođica je na strani stubova i viri ispred rama, pa se krilo odmiče od stubova za nju (zadnji valjak je između Γ i stuba)
+  const reach = leafZ ? Math.max(LEAF_HALF, leafZ.guideOff + leafZ.guideHalf) : LEAF_HALF;
+  const slideMag = sl ? Math.max(SLIDE_Z_MIN, (postWidthMm / 2 + rollerMm + 14 + reach) / 1000) : SLIDE_Z_MIN;
   const slideZ = -slideMag;
   const postFaceMm = postWidthMm / 2 - slideMag * 1000;
   // stub na kraju krila (na strani otvaranja) nosi vođicu: lokalni X od kraja krila

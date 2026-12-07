@@ -48,7 +48,7 @@ function frontZ(key: string, leafHalf: number, depth: number): number | null {
 }
 const LATCH_DEPTH = DEPTH.latch;
 
-export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, skip = NO_SKIP, postFace, leafHalf = 25, guideHalf, guideOff: guideOffWorld = 0, postX }: {
+export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, skip = NO_SKIP, postFace, leafHalf = 25, guideHalf, guideOff: guideOffWorld = 0, postX, guideUnder = false }: {
   components: Component[]; moving: boolean; mapX: (x: number) => number; hex: string; z?: number; skip?: string[];
   /** z prednje strane stuba na koji se montira vođica (mm, u odnosu na sredinu krila; negativno = iza krila); bez vrednosti: odmah iza krila */
   postFace?: number;
@@ -59,6 +59,8 @@ export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, sk
   guideOff?: number;
   /** lokalni X stuba na koji se montira vođica: ako vođica ne leži na njemu, nosač je spaja sa stubom (mere vođice se ne menjaju) */
   postX?: [number, number];
+  /** lučna kapija sa Γ vođicom: valjci stoje na donjoj ploči ispod uspravnog kraka Γ (iznad je vodoravni krak), nosač ne prelazi preko krila */
+  guideUnder?: boolean;
 }) {
   // Klizno krilo je sa strane dvorišta (iza stubova gledano sa ulice), pa je ceo okov ogledalo po Z oko ravni krila: ručka, zasun, letva i motor
   // ispadaju na stranu dvorišta (−Z), a stub vođice i nosači su između krila i stubova (ka ulici, +Z). Unutra se računa kao da je „napred“ strana dvorišta.
@@ -67,15 +69,16 @@ export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, sk
   const list = useMemo(() => components.filter((c) => c.moving === moving && !skip.includes(c.key)), [components, moving, skip]);
   const rollerD = components.find((c) => c.key === 'guideRollers')?.shapes.map((sh) => (sh.t === 'rect' ? sh.w : 0)).find((w) => w > 0) ?? 36;
   // vođica sa valjcima je na prednjoj strani stuba, a krilo prolazi između valjaka (zadnji valjak je između stuba i krila)
-  const face = postFace ?? -(leafHalf + rollerD + 14);
   const gHalf = guideHalf ?? leafHalf;
+  // deo krila koji vođica hvata može da viri ispred rama ka stubu (Γ vođica lučne kapije): stub je iza njega
+  const face = postFace ?? -(Math.max(leafHalf, guideOffWorld + gHalf) + rollerD + 14);
   return (
     <group position={[0, 0, zLeaf]} scale={[1, 1, -1]}>
       {list.map((c) => {
         const depth = c.depth ?? DEPTH[c.key] ?? 40;
         const { color, metal } = roleHex(c.role, hex);
         const m = mat(color, metal);
-        if (c.key === 'upperGuide') return <GuideBracket key={c.key} c={c} material={m} mapX={mapX} z={z} face={face} leafHalf={gHalf} off={guideOff} rollerD={rollerD} postX={postX} />;
+        if (c.key === 'upperGuide') return <GuideBracket key={c.key} c={c} material={m} mapX={mapX} z={z} face={face} leafHalf={gHalf} off={guideOff} rollerD={rollerD} postX={postX} under={guideUnder} />;
         if (c.key === 'catch') return <CatchClip key={c.key} c={c} material={m} mapX={mapX} z={z} face={face} leafHalf={leafHalf} />;
         if (c.key === 'latchReceiver') return <LatchPlate key={c.key} c={c} material={m} mapX={mapX} z={z + leafHalf + LATCH_DEPTH / 2} face={face - leafHalf - LATCH_DEPTH / 2} />;
         if (c.key === 'carriages') return <Carriages key={c.key} c={c} material={m} mapX={mapX} z={z} />;
@@ -95,7 +98,7 @@ export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, sk
 }
 
 /** nosač vođice: ploča na stubu, gornja prečka iznad krila i prednja ploča; krilo prolazi između ploče na stubu i prednje ploče */
-function GuideBracket({ c, material, mapX, z, face, leafHalf, off, rollerD, postX }: { c: Component; material: THREE.Material; mapX: (x: number) => number; z: number; face: number; leafHalf: number; off: number; rollerD: number; postX?: [number, number] }) {
+function GuideBracket({ c, material, mapX, z, face, leafHalf, off, rollerD, postX, under = false }: { c: Component; material: THREE.Material; mapX: (x: number) => number; z: number; face: number; leafHalf: number; off: number; rollerD: number; postX?: [number, number]; under?: boolean }) {
   const r = c.shapes[0];
   if (!r || r.t !== 'rect') return null;
   // nosač vođice ima uvek iste mere (širina vođice), bez obzira na stub na koji se montira
@@ -109,6 +112,22 @@ function GuideBracket({ c, material, mapX, z, face, leafHalf, off, rollerD, post
     const pa = Math.min(mapX(postX[0]), mapX(postX[1])); const pb = Math.max(mapX(postX[0]), mapX(postX[1]));
     const pm = (pa + pb) / 2;
     if (pa > b) arm = [b, pm]; else if (pb < a) arm = [pm, a];
+  }
+  // lučna kapija: prečka nosača je dole (ispod uspravnog kraka Γ), bez prednje ploče — iznad kraka je vodoravni krak Γ
+  if (under) {
+    const zFrontU = off + leafHalf + rollerD + 2; // do spoljne ivice prednjeg valjka (između Γ i rama)
+    return (
+      <group name="sliding-upperGuide" userData={{ under: true }}>
+        {arm && (
+          <group name="sliding-upperGuide-arm">
+            <mesh geometry={boxGeometry} material={material} position={[(arm[0] + arm[1]) / 2, r.y + r.h / 2, z + zBack + 5]} scale={[Math.abs(arm[1] - arm[0]), r.h, 10]} castShadow />
+            <mesh geometry={boxGeometry} material={material} position={[(arm[0] + arm[1]) / 2, r.y + 4, z + (zBack + zFrontU) / 2]} scale={[Math.abs(arm[1] - arm[0]), 8, Math.abs(zFrontU - zBack)]} castShadow />
+          </group>
+        )}
+        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + r.h / 2, z + zBack + 5]} scale={[gw, r.h, 10]} castShadow />
+        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + 4, z + (zBack + zFrontU) / 2]} scale={[gw, 8, Math.abs(zFrontU - zBack)]} castShadow />
+      </group>
+    );
   }
   return (
     <group name="sliding-upperGuide">

@@ -7,7 +7,7 @@ import { itemLabel } from '../utils/labels';
 import { localToWorld } from '../domain/gates/slidingAssembly';
 import { slidingDrawnItems, type Drawn } from './slidingWorkSvg';
 import { leafHeightOf } from '../domain/gates/slidingLayout';
-import { linearLocalPoly, partAngle, sheetPoly } from '../domain/models/custom';
+import { arcPoly, linearLocalPoly, partAngle, sheetPoly } from '../domain/models/custom';
 import { customLiftOf, customPartsFor, isCustomModel } from '../domain/models/customRegistry';
 import { sectionFace } from '../domain/models/materialShape';
 import { isProductionPost } from '../domain/models/productionPosts';
@@ -173,7 +173,7 @@ export function schemaSvg(project: Project, keyOfItem: (index: number) => string
           const { u0, u1 } = sectionFace(r.shape.section, partAngle(p));
           const a = (p.angleDeg * Math.PI) / 180; const c = Math.cos(a); const sn = Math.sin(a);
           const at = (lx: number, ly: number) => P(p.x + lx * c - ly * sn, p.y + lx * sn + ly * c);
-          pts = linearLocalPoly(p, u0, u1).map(([lx, ly]) => at(lx, ly)).join(' ');
+          pts = p.arcSagMm ? arcPoly(p, u0, u1, 24).map(([x, y]) => P(x, y)).join(' ') : linearLocalPoly(p, u0, u1).map(([lx, ly]) => at(lx, ly)).join(' ');
         }
         out.push(`<polygon points="${pts}" fill="${color}" fill-opacity="0.55" stroke="${color}" stroke-width="0.6" stroke-linejoin="round"/>`);
       }

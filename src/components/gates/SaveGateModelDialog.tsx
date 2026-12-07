@@ -17,7 +17,7 @@ import { uid } from '../../utils/id';
  */
 export function SaveGateModelDialog({ gate, clearWidthMm, defaultName, posts, onSaved, onClose }: { gate: Gate; clearWidthMm: number; defaultName: string; /** ručno zadate mere stubova uz kapiju */ posts?: GateConfig['posts']; onSaved: (modelId: string, name: string, version: number) => void; onClose: () => void }) {
   const all = useAppStore((s) => s.settings.customModels);
-  const models = (all ?? []).filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom);
+  const models = (all ?? []).filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom && !m.archAuto);
   const sourceId = gate.design?.template?.id;
   const source = models.find((m) => m.id === sourceId);
   const [mode, setMode] = useState<'new' | 'overwrite'>(source ? 'overwrite' : 'new');
@@ -33,7 +33,7 @@ export function SaveGateModelDialog({ gate, clearWidthMm, defaultName, posts, on
     if (base) {
       // prepravka: crtež modela ostaje, menjaju se podešavanja kapije (mere, okovi, tip), visina i boja
       const version = (base.gate?.version ?? 1) + 1;
-      const next: CustomModel = { ...base, heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, version, posts), updatedAt: now };
+      const next: CustomModel = { ...base, heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, version, posts), ...(base.arch && gate.sliding?.arch ? { arch: gate.sliding.arch } : {}), updatedAt: now };
       st.updateSettings({ customModels: list.map((m) => (m.id === base.id ? next : m)) });
       onSaved(base.id, base.name, version);
       return;
@@ -41,7 +41,8 @@ export function SaveGateModelDialog({ gate, clearWidthMm, defaultName, posts, on
     const id = uid('cm');
     const src = customModelOf(gate.infillModelId) ?? builtinToCustom(gate.infillModelId as FenceModelId, st.materials, id, clearWidthMm, leafHeightOf(gate));
     const copy = JSON.parse(JSON.stringify(src)) as CustomModel;
-    let next: CustomModel = { ...copy, id, name: name.trim(), kind: 'gate', replaces: undefined, heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, 1, posts), updatedAt: now };
+    // lučna kapija: model čuva podešavanja luka (krilo se sastavlja iz njih), a nije više automatski model projekta
+    let next: CustomModel = { ...copy, id, name: name.trim(), kind: 'gate', replaces: undefined, archAuto: undefined, ...(gate.sliding?.arch ? { arch: gate.sliding.arch, widthMm: clearWidthMm } : {}), heightMm: leafHeightOf(gate), color: gate.color, gate: gateConfigFromGate(gate, clearWidthMm, 1, posts), updatedAt: now };
     // radijus klizna kapija: crtež modela je jedno platno (širina platna), širina kapije ostaje ukupna (clearWidthMm)
     if (gate.sliding?.radius && gate.sliding.support === 'ground_rail') {
       const r = resizeWithFrame(next, Math.round(panelWidthOf(gate.sliding.radius, clearWidthMm) * 10) / 10, next.heightMm, st.materials);

@@ -1,4 +1,8 @@
 import { guidesOf } from '../../domain/models/guides';
+import { archLeaf, archModelAt } from '../../domain/gates/archGate';
+
+/** lučna kapija: krilo se pri otvaranju sastavlja iznova iz podešavanja luka (sačuvani delovi mogu biti iz starije verzije aplikacije) */
+const freshArch = (m: CustomModel | undefined): CustomModel | undefined => (m?.arch ? archModelAt(m, m.widthMm, m.heightMm, useAppStore.getState().materials) : m);
 import { defaultTolMm, FENCE_TOL_MM, GATE_TOL_MM, partTolMm } from '../../domain/models/tolerance';
 import { settleModel as settle } from '../../domain/models/settle';
 import { fillHardware, removeParts } from '../../domain/models/terraceHardware';
@@ -332,11 +336,11 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
   const readOnly = Boolean(locState?.readOnly);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
-  const [model, setModel] = useState<CustomModel>(() => useAppStore.getState().settings.customModels?.find((m) => m.id === id)
+  const [model, setModel] = useState<CustomModel>(() => freshArch(useAppStore.getState().settings.customModels?.find((m) => m.id === id))
     ?? (terrace || locState?.kind === 'terrace' ? newTerraceModel(id)
       : locState?.kind === 'gate' ? { ...newCustomModel(id), kind: 'gate', draft: true, name: 'Nova kapija', widthMm: 1000, heightMm: 1500, gate: defaultGateConfig() } : newCustomModel(id)));
   /** model kakav je bio kad je otvoren: „Sačuvaj kao nov model“ ga vraća na to stanje, a izmene idu u nov model */
-  const openedRef = useRef<CustomModel | null>(useAppStore.getState().settings.customModels?.find((m) => m.id === id) ?? null);
+  const openedRef = useRef<CustomModel | null>(freshArch(useAppStore.getState().settings.customModels?.find((m) => m.id === id)) ?? null);
   const navigateTo = useNavigate();
   const saveAsNew = () => {
     const cur = modelRef.current;
@@ -621,9 +625,12 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
     cur[k] = { ...cur[k], ...patch };
     return m.gate ? { ...m, gate: { ...m.gate, posts: cur } } : m;
   });
+  /** lučna kapija: krilo sastavlja aplikacija iz podešavanja luka (ram, savijena cev, uspravne, Γ vođica) za zadate mere */
+  const archSync = (m: CustomModel, w = m.widthMm, h = m.heightMm): CustomModel => (m.arch ? { ...m, widthMm: w, heightMm: h, parts: archLeaf(m.arch, w, h, materialsRef.current).parts } : m);
   const patchSliding = (p: Partial<SlidingSpec>) => change((m) => {
     if (!m.gate?.sliding) return m;
     const next = { ...m, gate: { ...m.gate, sliding: { ...m.gate.sliding, ...p } } };
+    if (p.arch) return archSync({ ...next, arch: p.arch });
     // radijus kapija: promena broja platana ili razmaka menja širinu platna, pa i crtež (jedno platno)
     const r = next.gate.sliding.radius;
     if (!r || next.gate.sliding.support !== 'ground_rail') return next;
@@ -805,6 +812,7 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
     change(() => ({ ...next, gate: { ...cur.gate!, opening: side, design: { ...cur.gate!.design, activeLeaf: side } } }));
   };
   const resizeTo = (w: number, h: number): boolean => {
+    if (modelRef.current.arch) { const a = archSync(modelRef.current, w, h); return change(() => a); }
     const next = resizeWithFrame(modelRef.current, w, h, materialsRef.current);
     if ('error' in next) { setNotice(next.error); return false; }
     // pešačka / jednokrilna sa nacrtanim okovom: broj šarki zavisi od mera krila, pa se okov postavlja iznova
@@ -1035,7 +1043,7 @@ function Designer({ id, terrace }: { id: string; terrace: boolean }) {
       {model.baseModelId && FENCE_MODELS[model.baseModelId as FenceModelId] && fromDorada && !model.replaces && (() => {
         const baseName = FENCE_MODELS[model.baseModelId as FenceModelId].name;
         // posle zamene ili vraćanja crtež se ponovo učitava iz podešavanja (naziv i oznaka zamene)
-        const reload = () => { const saved = useAppStore.getState().settings.customModels?.find((m) => m.id === modelRef.current.id); if (saved) { modelRef.current = saved; setModel(saved); } };
+        const reload = () => { const saved = freshArch(useAppStore.getState().settings.customModels?.find((m) => m.id === modelRef.current.id)); if (saved) { modelRef.current = saved; setModel(saved); } };
         return (
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-[#eff8ff] border-b border-[#b2ddff] text-[13px]" data-testid="rework-bar">
             <span className="flex-1 min-w-[240px]">Dorada modela <b>{baseName}</b>: izmene se čuvaju kao <b>nov tip</b> „{model.name}“, a original ostaje. Ako želite da ovo bude isti model, sačuvajte na istom tipu.</span>

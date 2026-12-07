@@ -112,6 +112,14 @@ export interface CustomPart {
   hw?: { kind: HwKind; on: string; at?: string };
   /** Držač ili staklo koje pravi opcija „Staklena ograda“ između dva susedna stuba. */
   glazing?: { kind: 'clamp' | 'pane'; left: string; right: string; end?: 'start' | 'end' };
+  /**
+   * Savijena cev (luk kružnice): osa profila ide od početka do kraja (tetiva `lengthMm`) po luku čija je strela ovoliko mm, mereno
+   * upravno na tetivu (+ ka strani preseka u, za vodoravan profil nagore; − nadole, npr. kontra luk na vrhu kapije). Krajevi su
+   * sečeni upravno na tetivu (uspravno uz bočne cevi). U krojnoj listi dužina je razvijena dužina luka.
+   */
+  arcSagMm?: number;
+  /** naziv uloge dela u krojnoj listi i radnom nalogu (npr. „Γ vođica — vodoravni krak“); bez vrednosti uloga se određuje iz položaja */
+  roleName?: string;
 }
 
 /**
@@ -180,6 +188,13 @@ export interface CustomModel {
   glassRailing?: GlassRailingSpec;
   /** samo ograda za terasu: spoj prečki i rukohvata na uglu — kuglasti zglob (cevi se sastaju u kugli) ili koleno (cevi se skraćuju za krak kolena); bez vrednosti zglob */
   cornerJoint?: 'ball' | 'elbow';
+  /**
+   * Lučna klizna kapija (kontra luk): krilo ne crta radnik, nego ga aplikacija sastavlja iz ovih podešavanja (ram, savijena cev,
+   * uspravne, Γ vođica) za svaku širinu i visinu (vidi gates/archGate). Delovi u `parts` su crtež na meri modela.
+   */
+  arch?: import('../gates/archGate').ArchSpec;
+  /** krilo lučne kapije napravljeno za kapiju u projektu (nevidljivo u spiskovima modela) */
+  archAuto?: boolean;
 }
 
 export interface PostLayout { spacingMm?: number; leftMm?: number; rightMm?: number }
@@ -287,8 +302,51 @@ export const hasAngledEnds = (p: Pick<CustomPart, 'angleDeg' | 'plumbEnds' | 'cu
 export const endCutsKey = (p: Pick<CustomPart, 'endCuts' | 'endTips'>): string =>
   !p.endCuts ? '' : p.endCuts.join('/') + (p.endTips?.some(Boolean) ? `|v${p.endTips.map((t) => t ? `${t.deg}@${t.at}` : '-').join('/')}` : '');
 
+/* ---------------- savijena cev (luk) ---------------- */
+
+/** Luk ose u koordinatama tetive (τ duž tetive od 0 do c, η upravno, ka strani u): poluprečnik, središte i smer savijanja. */
+export interface ArcGeom { c: number; s: number; R: number; etaC: number; sigma: 1 | -1 }
+export function arcGeom(p: Pick<CustomPart, 'lengthMm' | 'arcSagMm'>): ArcGeom | null {
+  const c = p.lengthMm; const s = p.arcSagMm ?? 0;
+  if (!(c > 0) || Math.abs(s) < 1e-6) return null;
+  const R = (c * c / 4 + s * s) / (2 * Math.abs(s));
+  const sigma = s > 0 ? 1 : -1;
+  return { c, s, R, etaC: s - sigma * R, sigma };
+}
+/** η (upravno na tetivu) ivice luka udaljene u od ose, na mestu τ duž tetive */
+export function arcEta(g: ArcGeom, tau: number, u: number): number {
+  const rho = Math.max(1e-6, g.R + g.sigma * u);
+  const d = tau - g.c / 2;
+  return g.etaC + g.sigma * Math.sqrt(Math.max(0, rho * rho - d * d));
+}
+/** razvijena dužina luka na udaljenosti u od ose (krajevi upravno na tetivu) */
+export function arcLengthAt(g: ArcGeom, u: number): number {
+  const rho = Math.max(1e-6, g.R + g.sigma * u);
+  return 2 * rho * Math.asin(Math.min(1, g.c / (2 * rho)));
+}
+/** Obris savijene cevi u koordinatama crteža: donja ivica (u0) pa gornja (u1) unazad, `steps` tačaka po ivici. */
+export function arcPoly(p: Pick<CustomPart, 'x' | 'y' | 'lengthMm' | 'arcSagMm' | 'angleDeg'>, u0: number, u1: number, steps = 48): [number, number][] {
+  const g = arcGeom(p);
+  const a = (p.angleDeg * Math.PI) / 180; const c = Math.cos(a); const sn = Math.sin(a);
+  const at = (tau: number, eta: number): [number, number] => [p.x + tau * c - eta * sn, p.y + tau * sn + eta * c];
+  const edge = (u: number) => Array.from({ length: steps + 1 }, (_, i) => { const tau = (p.lengthMm * i) / steps; return at(tau, g ? arcEta(g, tau, u) : u); });
+  return [...edge(u0), ...edge(u1).reverse()];
+}
+/** dužina dela za krojnu listu: savijena cev — razvijena dužina luka po sredini preseka; ostali delovi — dužina sa crteža */
+export function partCutLength(p: CustomPart, shape: MatShape | null): number {
+  const g = arcGeom(p);
+  if (!g || shape?.type !== 'linear') return p.lengthMm;
+  const { u0, u1 } = sectionFace(shape.section, partAngle(p));
+  return arcLengthAt(g, (u0 + u1) / 2);
+}
+
 /** Okvir dela u koordinatama crteža (za izbor, uklapanje pogleda i minijaturu). */
 export function partBounds(p: CustomPart, shape: MatShape): { x0: number; y0: number; x1: number; y1: number } {
+  if (shape.type === 'linear' && p.arcSagMm) {
+    const { u0, u1 } = sectionFace(shape.section, partAngle(p));
+    const pts = arcPoly(p, u0, u1, 24);
+    return { x0: Math.min(...pts.map((q) => q[0])), y0: Math.min(...pts.map((q) => q[1])), x1: Math.max(...pts.map((q) => q[0])), y1: Math.max(...pts.map((q) => q[1])) };
+  }
   if (shape.type === 'sheet') {
     const pts = sheetPoly(p);
     return { x0: p.x, x1: p.x + p.lengthMm, y0: Math.min(...pts.map((q) => q[1])), y1: Math.max(...pts.map((q) => q[1])) };
@@ -367,7 +425,19 @@ export function zExtent(items: { part: CustomPart; shape: MatShape }[]): { z0: n
  * Opseg po dubini (Z) samo onih delova koji dopiru do gornje ivice krila (gornja prečka rama, krajevi bočnih profila): tu stoje valjci
  * gornje vođice, pa moraju da leže na stvarnu debljinu gornjeg dela, a ne na najdublji profil krila. Bez takvih delova: ceo opseg.
  */
+/** delovi Γ vođice lučne klizne kapije (nisu deo tela krila: točkići, šina i prihvatnik stoje u sredini rama) */
+export const isArchGuidePart = (p: Pick<CustomPart, 'id'>): boolean => p.id === 'ar_gf' || p.id === 'ar_gl';
+
+/** dubina tela krila (bez Γ vođice lučne kapije), po kojoj se postavlja klizni okov */
+export function zBody(items: { part: CustomPart; shape: MatShape }[]): { z0: number; z1: number; mid: number; depth: number } | null {
+  const body = items.filter(({ part }) => !isArchGuidePart(part));
+  return zExtent(body.length ? body : items);
+}
+
 export function zExtentTop(items: { part: CustomPart; shape: MatShape }[], heightMm: number): { z0: number; z1: number; mid: number; depth: number } | null {
+  // lučna klizna kapija: valjci gornje vođice hvataju uspravni krak Γ vođice (ne vrh krila, koji je u luku)
+  const leg = items.find(({ part }) => part.id === 'ar_gl');
+  if (leg) return zExtent([leg]);
   const top = items.filter(({ part, shape }) => shape.type !== 'piece' && partBounds(part, shape).y1 >= heightMm - 1);
   return zExtent(top.length ? top : items);
 }

@@ -1,7 +1,7 @@
 import { slidingBom, resolveSliding, type Shape, type SlidingResult } from '../domain/gates/slidingAssembly';
 import { slidingH } from '../domain/gates/slidingLayout';
 import { computeLayout, type LaidOutItem } from '../domain/geometry/layout';
-import { linearLocalPoly, partAngle, sheetPoly } from '../domain/models/custom';
+import { arcPoly, linearLocalPoly, partAngle, partCutLength, sheetPoly } from '../domain/models/custom';
 import { customModelOf, customPartRoles, customPartsFor } from '../domain/models/customRegistry';
 import { sectionFace } from '../domain/models/materialShape';
 import type { Gate, Material, Project } from '../domain/models/types';
@@ -73,7 +73,7 @@ export function slidingDrawnItems(it: Gate, li: Pick<LaidOutItem, 'clearWidth'>,
       const { u0, u1 } = sectionFace(r.shape.section, partAngle(p));
       const a = (p.angleDeg * Math.PI) / 180; const c = Math.cos(a); const s = Math.sin(a);
       const at = (lx: number, ly: number): P => [left + p.x + lx * c - ly * s, fb + p.y + lx * s + ly * c];
-      items.push({ kind: 'part', name: roles.get(p.id), len: p.lengthMm, poly: linearLocalPoly(p, u0, u1).map(([lx, ly]) => at(lx, ly)) });
+      items.push({ kind: 'part', name: roles.get(p.id), len: partCutLength(p, r.shape), poly: p.arcSagMm ? arcPoly(p, u0, u1, 24).map(([x, y]) => [left + x, fb + y] as P) : linearLocalPoly(p, u0, u1).map(([lx, ly]) => at(lx, ly)) });
     }
   } else {
     // krilo iz sastavnice sklopa (ram, bočni U-profili, prečke) ili model iz kataloga: crta se kao ram i prečke sklopa

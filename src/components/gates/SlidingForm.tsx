@@ -14,6 +14,7 @@ import type { Material } from '../../domain/models/types';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import { NumInput } from '../forms/NumInput';
+import { ArchFields } from './ArchFields';
 import { hingesPerJointOf, panelWidthOf, radiusOf, RADIUS_LIMITS, type RadiusSpec } from '../../domain/gates/radiusGate';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('sr-RS')} mm`;
@@ -123,6 +124,8 @@ export function SlidingForm({ nameSlot, spec, W, H, opening, onSpec, onWidth, on
       )}
       {spec.radius ? (
         <div className="text-[13px]" data-testid="sl-support-radius">Oslonac: <b>na donjoj šini koja se lomi u luk</b></div>
+      ) : spec.arch ? (
+        <div className="text-[13px]" data-testid="sl-support-arch">Oslonac: <b>na donjoj šini</b></div>
       ) : (
         <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
           <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
@@ -146,6 +149,7 @@ export function SlidingForm({ nameSlot, spec, W, H, opening, onSpec, onWidth, on
       </div>
 
       {spec.radius && spec.support === 'ground_rail' && <RadiusFields radius={spec.radius} W={W} leafH={fh} issues={fieldNote} onChange={(r, key) => onSpec({ radius: r }, key)} />}
+      {spec.arch && spec.support === 'ground_rail' && <ArchFields arch={spec.arch} W={W} leafH={fh} onChange={(a, key) => onSpec({ arch: a }, key)} />}
 
       <div className="rounded-lg border border-line p-2" data-testid="sl-travel-test">
         <div className="flex items-center justify-between text-[13px]"><b>Proba hoda</b><span className="tabular-nums" data-testid="sl-pct">{pct} % · {fmt((res.spec.travel * pct) / 100)}</span></div>
@@ -410,7 +414,8 @@ export function SlidingPartBody({ part: p, spec, res, bom, onSpec, onFrameBottom
             onChange={(c) => onSpec(choicePatch(spec, materials, b.key, c).patch)} />)}
         </div>
       )}
-      {placed && p.dims.filter((d) => !d.hidden).map((d) => {
+      {placed && spec.arch?.guide.on && p.dims.some((d) => d.key === 'guide.drop') && <p className="text-[11.5px] text-muted" data-testid="sl-arch-guide-drop">Lučna kapija: vođica hvata uspravni krak Γ vođice, pa njenu visinu određuje visina Γ (podešavanja lučne kapije).</p>}
+      {placed && p.dims.filter((d) => !d.hidden && !(d.key === 'guide.drop' && spec.arch?.guide.on)).map((d) => {
         const v = dimOf(spec, d.key, fh, W);
         const def = dimDefault(spec, d, fh, W);
         const manual = !d.field && typeof spec.dims?.[d.key] === 'number';

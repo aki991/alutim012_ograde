@@ -1,3 +1,4 @@
+import { ArchFields } from './ArchFields';
 import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Plus } from 'lucide-react';
@@ -52,7 +53,7 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
   const checks = res.checks.filter((c) => c.key !== 'passage' && c.key !== 'side');
   return (
     <div className="space-y-2.5 mb-4" data-testid="sliding-designer-panel">
-      <h2 className="font-bold text-[15px]">{spec.radius ? 'Radijus klizna kapija' : 'Klizna kapija'}</h2>
+      <h2 className="font-bold text-[15px]">{spec.arch ? 'Lučna klizna kapija' : spec.radius ? 'Radijus klizna kapija' : 'Klizna kapija'}</h2>
       {sel ? (
         <div className="rounded-lg border border-brand-red p-2.5" data-testid="sliding-designer-part">
           <div className="flex items-center gap-2 mb-1.5">
@@ -65,6 +66,8 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
         <>
           {spec.radius ? (
             <div className="text-[13px]" data-testid="sl-support-radius">Oslonac: <b>na donjoj šini koja se lomi u luk</b></div>
+          ) : spec.arch ? (
+            <div className="text-[13px]" data-testid="sl-support-arch">Oslonac: <b>na donjoj šini</b></div>
           ) : (
             <div className="grid gap-1 text-[13px]"><span>Oslonac</span>
               <Seg<SlidingSupport> testId="sl-support" value={spec.support} options={[['ground_rail', 'Na donjoj šini'], ['cantilever', 'Samonoseća']]} onChange={(v) => onSpec({ support: v })} />
@@ -85,6 +88,7 @@ export function SlidingDesignerPanel({ spec, W, leafH, onSpec, selected, onSelec
             <RadiusFields radius={spec.radius} W={W} leafH={leafH} onChange={(r) => onSpec({ radius: r })}
               issues={(field) => res.checks.filter((c) => c.field === field && c.level !== 'ok' && c.level !== 'pending').map((c) => <div key={c.key} className={`text-[11.5px] ${LEVEL_TONE[c.level]}`}>{c.msg}</div>)} />
           )}
+          {spec.arch && spec.support === 'ground_rail' && <ArchFields arch={spec.arch} W={W} leafH={leafH} onChange={(a) => onSpec({ arch: a })} />}
           <div>
             <div className="text-[12px] font-bold uppercase text-muted mb-1">Postavi na kapiju</div>
             {groups.map((g) => {

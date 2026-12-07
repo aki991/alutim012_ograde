@@ -19,7 +19,7 @@ import { useAppStore, useListedProjects } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 
 /** Osnovne kapije redom: pešačka, jednokrilna, dvokrilna, klizna i samostojeća klizna (klizne sa izborom ručna / motorna). */
-type SlidingKind = { id: string; title: string; subtitle: string; preset: SlidingPresetId; radius?: boolean };
+type SlidingKind = { id: string; title: string; subtitle: string; preset: SlidingPresetId; radius?: boolean; arch?: boolean };
 const BASIC: { type: GateType; subtitle: string }[] = [
   { type: 'pedestrian', subtitle: 'Za prolaz ljudi' },
   { type: 'single', subtitle: 'Jedno krilo' },
@@ -29,6 +29,7 @@ const SLIDING: SlidingKind[] = [
   { id: 'sliding', title: 'Klizna kapija', subtitle: 'Klizi po šini u podu', preset: 'klizna_sina_rucna' },
   { id: 'sliding-self', title: 'Samostojeća klizna kapija', subtitle: 'Samonoseća, kolica i rep, bez šine', preset: 'samonoseca_rucna' },
   { id: 'sliding-radius', title: 'Radijus klizna kapija', subtitle: 'Platna spojena šarkama, svako na svojim točkićima; šina skreće u luk', preset: 'klizna_sina_rucna', radius: true },
+  { id: 'sliding-arch', title: 'Lučna klizna kapija', subtitle: 'Kontra luk gore (savijena cev), uspravne do luka; Γ vođica pozadi celom dužinom; klizi po šini', preset: 'klizna_sina_rucna', arch: true },
 ];
 /** velika sličica kao na stranici Modeli ograda (odnos 16:10) */
 const THUMB = { width: 330, height: 206 };
@@ -60,7 +61,7 @@ export default function GateModelsPage() {
   const projects = useListedProjects();
   const currentId = useAppStore((s) => s.editor.projectId);
   const current = projects.find((p) => p.id === currentId);
-  const models = (customModels ?? []).filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom && (!m.leafModelId || !isTerraceModel(m.leafModelId as FenceModelId)));
+  const models = (customModels ?? []).filter((m) => m.kind === 'gate' && !m.replaces && !m.draft && !m.derivedFrom && !m.archAuto && (!m.leafModelId || !isTerraceModel(m.leafModelId as FenceModelId)));
   const [del, setDel] = useState<CustomModel | null>(null);
   const [choice, setChoice] = useState<CustomModel | null>(null);
   const [delAll, setDelAll] = useState(false);
@@ -73,9 +74,9 @@ export default function GateModelsPage() {
   const safeThumbModel = isTerraceModel(thumbModel as FenceModelId) ? shownModel : thumbModel;
   useEffect(() => { setThumbModel(useAppStore.getState().gateInfillWithFrame(shownModel)); }, [shownModel, customModels, materials]);
   // osnovne kapije se samo gledaju: crtež se otvara bez mogućnosti menjanja, a za izmene se kapija sačuva kao nov tip
-  const openSliding = (p: SlidingPresetId, radius?: boolean) => navigate(`/modeli/crtanje/${useAppStore.getState().startSlidingDorada(p, doradaModel, radius)}`, { state: { kind: 'gate', readOnly: true } });
+  const openSliding = (p: SlidingPresetId, radius?: boolean, arch?: boolean) => navigate(`/modeli/crtanje/${useAppStore.getState().startSlidingDorada(p, doradaModel, radius, arch)}`, { state: { kind: 'gate', readOnly: true } });
   const openBasic = (t: GateType) => navigate(`/modeli/crtanje/${useAppStore.getState().startGateDorada(t, doradaModel)}`, { state: { kind: 'gate', readOnly: true } });
-  const startSliding = (source: { preset: SlidingPresetId; radius?: boolean }) => { const id = useAppStore.getState().newProjectFromSliding(source); if (id) navigate(`/editor/${id}`); };
+  const startSliding = (source: { preset: SlidingPresetId; radius?: boolean; arch?: boolean }) => { const id = useAppStore.getState().newProjectFromSliding(source); if (id) navigate(`/editor/${id}`); };
 
   const usedBy = (modelId: string): string[] => projects.filter((p) => p.items.some((it) => it.kind === 'gate' && it.infillModelId === modelId)).map((p) => p.name);
   const startNew = (m: CustomModel) => { const id = useAppStore.getState().newProjectFromGateModel(m.id); if (id) navigate(`/editor/${id}`); };
@@ -109,20 +110,23 @@ export default function GateModelsPage() {
             </article>
           ))}
           {/* klizne kapije kao sklop; ručna / motorna se bira u projektu, Doradi pravi nov model koji se menja deo po deo */}
-          {SLIDING.filter((k) => !hidden.includes(slidingHiddenKey(k.preset, k.radius)) && matches(k.title, 'sliding')).map((k) => (
+          {SLIDING.filter((k) => !hidden.includes(slidingHiddenKey(k.preset, k.radius, k.arch)) && matches(k.title, 'sliding')).map((k) => {
+            const tag = k.arch ? 'arch' : k.radius ? 'radius' : 'sliding';
+            return (
             <article key={k.id} className="card overflow-hidden flex flex-col" data-testid={`basic-${k.id}`}>
-              <div className="relative aspect-[16/10] bg-[#eef2f6] overflow-hidden border-b border-line grid place-items-center" data-fence-model={shownModel}><SlidingThumb preset={k.preset} model={safeThumbModel as typeof shownModel} size={THUMB} radius={k.radius} /></div>
+              <div className="relative aspect-[16/10] bg-[#eef2f6] overflow-hidden border-b border-line grid place-items-center" data-fence-model={shownModel}><SlidingThumb preset={k.preset} model={safeThumbModel as typeof shownModel} size={THUMB} radius={k.radius} arch={k.arch} /></div>
               <div className="p-4 flex-1 flex flex-col">
                 <h3 className="min-h-[48px] line-clamp-2 font-bold text-[17px]">{k.title}</h3>
                 <p className="text-sm text-muted mt-0.5">{k.subtitle}</p>
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 mt-auto pt-4 [&>.btn]:whitespace-normal [&>.btn]:min-w-0">
-                  <button className="btn flex-1 !px-2" data-testid={`rework-${k.radius ? 'radius' : 'sliding'}-${k.preset}`} title="Prikazuje crtež kapije (bez menjanja); za izmene sačuvajte kapiju kao nov tip" onClick={() => openSliding(k.preset, k.radius)}><PencilRuler size={16} />Uredi model</button>
-                  <button className="btn btn-primary flex-1 !px-2" data-testid={`use-${k.radius ? 'radius' : 'sliding'}-${k.preset}`} onClick={() => startSliding({ preset: k.preset, radius: k.radius })}>Koristi model</button>
-                  <ActionsMenu label="Radnje modela" actions={[{ label: 'Sastavnica', onClick: () => setBasicBom({ title: k.title, rows: basicGateRows(k.radius ? 'radius' : k.preset, doradaModel, customModels, materials) }) }, { label: 'Obriši iz biblioteke', onClick: () => useAppStore.getState().hideModel(slidingHiddenKey(k.preset, k.radius)), danger: true }]} />
+                  <button className="btn flex-1 !px-2" data-testid={`rework-${tag}-${k.preset}`} title="Prikazuje crtež kapije (bez menjanja); za izmene sačuvajte kapiju kao nov tip" onClick={() => openSliding(k.preset, k.radius, k.arch)}><PencilRuler size={16} />Uredi model</button>
+                  <button className="btn btn-primary flex-1 !px-2" data-testid={`use-${tag}-${k.preset}`} onClick={() => startSliding({ preset: k.preset, radius: k.radius, arch: k.arch })}>Koristi model</button>
+                  <ActionsMenu label="Radnje modela" actions={[{ label: 'Sastavnica', onClick: () => setBasicBom({ title: k.title, rows: basicGateRows(k.arch ? 'arch' : k.radius ? 'radius' : k.preset, doradaModel, customModels, materials) }) }, { label: 'Obriši iz biblioteke', onClick: () => useAppStore.getState().hideModel(slidingHiddenKey(k.preset, k.radius, k.arch)), danger: true }]} />
                 </div>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       </section>
       <section className="mb-7" data-testid="gate-models">

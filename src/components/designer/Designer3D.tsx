@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import type { CustomModel, CustomPart } from '../../domain/models/custom';
-import { hasAngledEnds, linearLocalPoly, partAngle, sheetPoly, zExtent, zExtentTop } from '../../domain/models/custom';
+import { arcPoly, hasAngledEnds, linearLocalPoly, partAngle, sheetPoly, zBody, zExtentTop } from '../../domain/models/custom';
 import { materialKey, rotateDeg, sectionFace, type MatShape, type Section, type Solid } from '../../domain/models/materialShape';
 import { bodyMaterial, boxGeometry, glassMaterial } from '../editor/three/materials';
 import type { ResolvedPart } from './PartsSvg';
@@ -85,6 +85,19 @@ function CutBar({ part, section, material, materialKey, matrix }: { part: Custom
   return <mesh geometry={geometry} material={material} matrix={matrix} matrixAutoUpdate={false} castShadow />;
 }
 
+/** savijena cev (luk): obris spreda izvučen po dubini preseka */
+function ArcBar({ part, section, material }: { part: CustomPart; section: Section; material: THREE.Material }) {
+  const geometry = useMemo(() => {
+    const e = sectionFace(section, partAngle(part));
+    const pts = arcPoly(part, e.u0, e.u1, 64).map(([x, y]) => new THREE.Vector2(x, y));
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: e.v1 - e.v0, bevelEnabled: false });
+    g.translate(0, 0, part.z + e.v0);
+    return g;
+  }, [part, section]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} material={material} castShadow />;
+}
+
 /** ploča sa kosom donjom ivicom (pad terena): trapez izvučen po debljini */
 function SlopedSheet({ part, thick, material }: { part: CustomPart; thick: number; material: THREE.Material }) {
   const geometry = useMemo(() => {
@@ -125,6 +138,7 @@ export function PartMesh({ part: source, shape, hex, materialKey, selected }: { 
     if (part.bottomSlopeMm) return <SlopedSheet part={part} thick={shape.thick} material={shape.glass && !selected ? glassMaterial : plane} />;
     return <mesh geometry={boxGeometry} material={shape.glass && !selected ? glassMaterial : material} position={[part.x + part.lengthMm / 2, part.y + h / 2, part.z]} scale={[part.lengthMm, h, shape.thick]} />;
   }
+  if (shape.type === 'linear' && part.arcSagMm) return <ArcBar part={part} section={shape.section} material={plane} />;
   // kraj sa dva reza (šiljak) se crta kao obris izvučen po dubini; CutBar deformiše presek samo jednim rezom po kraju
   if (shape.type === 'linear' && part.endCuts && !part.endTips?.some(Boolean)) return <CutBar part={part} section={shape.section} material={along} materialKey={materialKey} matrix={matrix} />;
   if (shape.type === 'linear' && hasAngledEnds(part)) return <PlumbBar part={part} section={shape.section} material={plane} />;
@@ -145,11 +159,15 @@ export default function Designer3D({ model, parts, selectedId, sliding, posts, f
   const W = (spanMm ?? model.widthMm) / 1000; const H = model.heightMm / 1000;
   const dist = Math.max(W, H) * 1.5 + 0.8;
   // okov stoji u sredini krila po dubini (Z), ne na unapred zadatoj ravni
-  const zx = useMemo(() => zExtent(parts), [parts]);
+  const zx = useMemo(() => zBody(parts), [parts]); // telo krila (bez Γ vođice lučne kapije)
   const zMid = zx?.mid ?? 0; const leafHalf = Math.max(15, (zx?.depth ?? 50) / 2);
   // valjci vođice leže na gornji deo krila (gornja prečka), koji može biti tanji od najdubljeg profila
   const zt = useMemo(() => zExtentTop(parts, model.heightMm), [parts, model.heightMm]);
   const guideHalf = zt ? zt.depth / 2 : leafHalf; const guideOff = zt && zx ? zt.mid - zx.mid : 0;
+  // klizna kapija: krilo klizi iza stubova (sa strane dvorišta), kao u projektu — stub je ispred krila (ka ulici) za prečnik valjka + zazor,
+  // a vođica i prihvatnik su na licu stuba; lučna kapija: ispred rama je još Γ vođica
+  const rollerD = sliding?.res.components.find((c) => c.key === 'guideRollers')?.shapes.map((sh) => (sh.t === 'rect' ? sh.w : 0)).find((w) => w > 0) ?? 36;
+  const postFaceZ = sliding ? Math.max(leafHalf, guideOff + guideHalf) + rollerD + 14 : 0;
   return (
     <div className="h-full w-full bg-[#e6ecf2]" data-testid="designer-3d" data-hw-parts={sliding ? sliding.res.components.length : 0}>
       <Canvas frameloop="demand" shadows dpr={[1, 1.75]} camera={{ fov: 40, near: 0.02, far: 400, position: [W / 2 + dist * 0.45, H * 0.75 + 0.3, dist] }}>
@@ -168,7 +186,7 @@ export default function Designer3D({ model, parts, selectedId, sliding, posts, f
             </group>
           ))}
           {posts?.map((q, i) => (
-            <mesh key={i} position={[q.x + q.w / 2, q.h / 2 - floorMm, zMid]} castShadow data-testid={`designer-3d-post-${i}`}>
+            <mesh key={i} position={[q.x + q.w / 2, q.h / 2 - floorMm, zMid + (sliding ? postFaceZ + q.w / 2 : 0)]} castShadow data-testid={`designer-3d-post-${i}`}>
               <boxGeometry args={[q.w, q.h, q.w]} />
               <meshStandardMaterial color={postHex} roughness={0.7} />
             </mesh>
@@ -176,8 +194,8 @@ export default function Designer3D({ model, parts, selectedId, sliding, posts, f
           {/* klizni okov: tlo je ispod krila za odstojanje donje ivice rama */}
           {sliding && (
             <group position={[0, -sliding.groundMm, 0]}>
-              <SlidingParts3D components={sliding.res.components} moving={false} mapX={sliding.X} hex={sliding.hex} z={zMid} leafHalf={leafHalf} guideHalf={guideHalf} guideOff={guideOff} />
-              <SlidingParts3D components={sliding.res.components} moving mapX={sliding.X} hex={sliding.hex} z={zMid} leafHalf={leafHalf} guideHalf={guideHalf} guideOff={guideOff} />
+              <SlidingParts3D components={sliding.res.components} moving={false} mapX={sliding.X} hex={sliding.hex} z={zMid} leafHalf={leafHalf} guideHalf={guideHalf} guideOff={guideOff} guideUnder={Boolean(model.arch?.guide.on)} />
+              <SlidingParts3D components={sliding.res.components} moving mapX={sliding.X} hex={sliding.hex} z={zMid} leafHalf={leafHalf} guideHalf={guideHalf} guideOff={guideOff} guideUnder={Boolean(model.arch?.guide.on)} />
             </group>
           )}
         </group>

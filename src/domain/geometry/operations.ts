@@ -330,6 +330,8 @@ export function changeModelAll(p: Project, modelId: FenceModelId): Project {
   const def = FENCE_MODELS[modelId];
   const items = p.items.map((it) => {
     if (it.kind === 'fence') return { ...it, modelId, color: def.defaultColor, materialId: def.materialId, params: { ...def.defaults } };
+    // lučna klizna kapija ima svoje krilo (luk, uspravne, Γ vođica): model ograde ga ne menja
+    if (it.kind === 'gate' && it.sliding?.arch) return it;
     if (it.kind === 'gate') return { ...it, infillModelId: modelId, color: def.defaultColor, params: { ...def.defaults } };
     return it;
   });

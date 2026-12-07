@@ -2,7 +2,7 @@ import { isTubesModel } from '../../../domain/models/tubes';
 import { terracePostId } from '../../../domain/geometry/terracePosts';
 import { TubesWithRam } from './TubesPanel';
 import { customLiftOf, customPartsFor } from '../../../domain/models/customRegistry';
-import { partBounds, zExtent } from '../../../domain/models/custom';
+import { partBounds, zBody } from '../../../domain/models/custom';
 import { PartMesh } from '../../designer/Designer3D';
 import { materialKey } from '../../../domain/models/materialShape';
 import { useTexture } from '@react-three/drei';
@@ -149,7 +149,7 @@ export function PanelBody(props: PanelProps) {
     // razmak od poda: ispuna se podiže, a visina crteža se smanjuje za toliko
     const up = Math.min(Math.max(0, props.params.liftMm ?? customLiftOf(props.modelId)), Math.max(0, props.heightMm - 100));
     const resolved = customPartsFor(props.modelId, props.widthMm, props.heightMm - up, colorHex(props.color), props.params.slats, up);
-    const zMid = props.centerZ ? zExtent(resolved)?.mid ?? 0 : 0;
+    const zMid = props.centerZ ? zBody(resolved)?.mid ?? 0 : 0; // klizno krilo: sredina tela krila (Γ vođica lučne kapije ne pomera okov)
     return (
       <group position={[-s(props.widthMm) / 2, s(up), -s(zMid)]} scale={s(1)}>
         {resolved.map((r) => {

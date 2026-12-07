@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { hasAngledEnds, linearLocalPoly, miterEndsOf, partAngle, partBounds, resolveParts, sheetPoly, type CustomModel, type CustomPart, type ResolvedPart } from '../../domain/models/custom';
+import { arcPoly, hasAngledEnds, linearLocalPoly, miterEndsOf, partAngle, partBounds, resolveParts, sheetPoly, type CustomModel, type CustomPart, type ResolvedPart } from '../../domain/models/custom';
 import { sectionEdgeLines, sectionFace, solidsBounds, type MatShape, type Solid } from '../../domain/models/materialShape';
 import type { Material } from '../../domain/models/types';
 import { colorHex } from '../../domain/models/catalog';
@@ -39,6 +39,12 @@ export function PartSvg({ part: source, shape, hex, selected = false, ghost = fa
     </g>;
   } else if (shape.type === 'sheet') {
     body = part.bottomSlopeMm || part.sheetShearMm ? <polygon points={sheetPoly(part).map(([x, y]) => `${x},${y}`).join(' ')} fill={shape.glass ? GLASS : hex} fillOpacity={shape.glass ? 0.45 : 1} {...common} /> : <rect x={part.x} y={part.y} width={part.lengthMm} height={part.heightMm ?? 0} fill={shape.glass ? GLASS : hex} fillOpacity={shape.glass ? 0.45 : 1} {...common} />;
+  } else if (shape.type === 'linear' && part.arcSagMm) {
+    // savijena cev: obris luka (krajevi upravno na tetivu) i tanke linije zidova po luku
+    const { u0, u1 } = sectionFace(shape.section, partAngle(part));
+    const pts = arcPoly(part, u0, u1).map((q) => q.join(',')).join(' ');
+    const lines = sectionEdgeLines(shape.section, partAngle(part)).map((u) => { const e = arcPoly(part, u, u, 32).slice(0, 33); return e.map((q) => q.join(',')).join(' '); });
+    body = <g data-arc="1"><polygon points={pts} fill={hex} {...common} />{lines.map((l, i) => <polyline key={i} points={l} fill="none" stroke="#808080" strokeOpacity={0.7} strokeWidth={0.8} vectorEffect="non-scaling-stroke" />)}</g>;
   } else if (shape.type === 'linear') {
     const { face, u0 } = sectionFace(shape.section, partAngle(part));
     // deo rama: krajevi pod 45° (duža ivica je spoljna), da se ramovi spajaju na uglovima

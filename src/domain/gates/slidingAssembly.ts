@@ -1,6 +1,7 @@
 import PRESETS_JSON from '../../data/slidingGatePresets.json';
 import { bomPart, compPart, dimOf, isPartOn } from './slidingParts';
 import { tailGeometry, type TailBrace, type TailDefaults, type TailMember, type TailResult } from './slidingTail';
+import { archGuideBand, type ArchSpec } from './archGate';
 import { hingesPerJointOf, openFootprint, panelStarts, panelWidthOf, radiusOf, railLayout, railPath, railPoints, sagitta, wheelInset, type RadiusSpec, type RailLayout } from './radiusGate';
 
 export type { TailBrace } from './slidingTail';
@@ -112,6 +113,8 @@ export interface SlidingSpec {
   guideOverhang?: number;
   /** radijus klizna kapija: krilo od više platana spojenih šarkama, svako platno na svojim točkićima, šina se lomi u luk (vidi radiusGate) */
   radius?: RadiusSpec;
+  /** lučna klizna kapija (kontra luk): krilo sastavlja aplikacija (ram, savijena cev, uspravne, Γ vođica); vidi archGate */
+  arch?: ArchSpec;
 }
 
 /** polazna debljina stuba (mm) za prikaz računske vrednosti „stub prihvatnika“ u crtanju kapije, gde stuba nema */
@@ -449,7 +452,10 @@ export function resolveSliding(spec0: SlidingSpec, W: number, H: number): Slidin
   }
 
   // ---- vođenje, prihvat, graničnik (fiksno) ----
-  const gW = D('guide.w'); const gH = D('guide.h'); const gDrop = D('guide.drop');
+  const gW = D('guide.w'); const gH = D('guide.h');
+  // lučna kapija: vođica je na visini uspravnog kraka Γ vođice (valjci ga hvataju sa obe strane), ne ispod vrha krila
+  const archBand = !cant && spec.arch ? archGuideBand(spec.arch, W, fh) : null;
+  const gDrop = archBand ? top - (fb + (archBand.y0 + archBand.y1) / 2 - gH / 2) : D('guide.drop');
   {
     const pw = D('gpost.w'); const emb = D('gpost.embed');
     add({ key: 'guidePost', label: 'Stub gornje vođice', moving: false, role: 'fixed', detail: false, shapes: [{ t: 'rect', x: at('guidePost') - pw / 2, y: -emb, w: pw, h: top - gDrop + gH + emb }] });
@@ -708,7 +714,10 @@ export function slidingBom(r: SlidingResult): SlidingBomItem[] {
   buy('guideRollers', `Valjak gornje vođice Ø${Math.round(D('guide.rollerD'))} × ${Math.round(D('guide.rollerH'))}`, 2, 'kom', 'Oslonac i vođenje');
   {
     const top = s.frameBottomY + fh;
-    prof('guidePost', `Stub gornje vođice ${Math.round(D('gpost.w'))} mm`, 1, top - D('guide.drop') + D('guide.h') + D('gpost.embed'), null, 'dužina do vrha vođice sa ukopanim delom', 'Oslonac i vođenje');
+    // vrh vođice iz crteža sklopa (lučna kapija: vođica je na visini Γ vođice)
+    const g = r.components.find((c) => c.key === 'upperGuide')?.shapes[0];
+    const guideTop = g && g.t === 'rect' ? g.y + g.h : top - D('guide.drop') + D('guide.h');
+    prof('guidePost', `Stub gornje vođice ${Math.round(D('gpost.w'))} mm`, 1, guideTop + D('gpost.embed'), null, 'dužina do vrha vođice sa ukopanim delom', 'Oslonac i vođenje');
   }
   buy('catch', 'Prihvatnik krila', 1, 'kom', 'Okov');
   buy('stops', 'Mehanički graničnik hoda', 2, 'kom', 'Okov', false, s.radius ? 'na krajevima šine' : 'kraj otvaranja i kraj zatvaranja');
@@ -739,7 +748,7 @@ export function slidingBom(r: SlidingResult): SlidingBomItem[] {
 
 /** Prednja ivica krila u svetu projekta: otvaranje udesno — od levog kraja otvora, ulevo — preslikano oko desnog. */
 /** Naziv varijante iz oslonca i pogona (npr. „Samonoseća · motorna“). */
-export const variantTitle = (s: Pick<SlidingSpec, 'support' | 'actuation'> & { radius?: RadiusSpec }): string => `${s.radius && s.support === 'ground_rail' ? 'Radijus na šini' : SUPPORT_LABELS[s.support]} · ${ACTUATION_LABELS[s.actuation].toLowerCase()}`;
+export const variantTitle = (s: Pick<SlidingSpec, 'support' | 'actuation'> & { radius?: RadiusSpec; arch?: ArchSpec }): string => `${s.radius && s.support === 'ground_rail' ? 'Radijus na šini' : s.arch && s.support === 'ground_rail' ? 'Lučna (kontra luk) na šini' : SUPPORT_LABELS[s.support]} · ${ACTUATION_LABELS[s.actuation].toLowerCase()}`;
 
 export function localToWorld(x: number, opening: 'left' | 'right', clearStart: number, clearEnd: number): number {
   return opening === 'left' ? clearEnd - x : clearStart + x;

@@ -246,7 +246,7 @@ export function evaluateItemParts(modelId: FenceModelId, specs: ModelSpecs | und
     // a bočni U profili su presečeni na cevi (donji i gornji komad posebno), isto kao na crtežu
     const hYs = c.params.slats?.reinforce?.hYs;
     const ownReplaced = !!custom && custom.kind !== 'terrace' && hYs !== undefined && (hYs.length > 0 || custom.parts.some((p) => p.divider));
-    if (custom && (ownReplaced || c.params.slats?.cornerCut || widths.some((w) => customReinforceSplit(modelId, w, c.heightMm - lift, c.params.slats)) || custom.parts.some((p) => p.endCuts || p.autoGuides === false || (p.lengthMm > 0 && !p.heightMm && p.angleDeg % 90 !== 0)))) {
+    if (custom && (custom.arch || ownReplaced || c.params.slats?.cornerCut || widths.some((w) => customReinforceSplit(modelId, w, c.heightMm - lift, c.params.slats)) || custom.parts.some((p) => p.endCuts || p.autoGuides === false || (p.lengthMm > 0 && !p.heightMm && p.angleDeg % 90 !== 0)))) {
       // Iste stvarne mere i broj komada kao u crtežu, uključujući kose profile i svako krilo zasebno.
       return (c.leafWidthsMm?.length ? c.leafWidthsMm : [c.widthMm]).flatMap((width, i) => {
         const scaled = scaledWithReinforce(custom, width, c.heightMm - lift, c.params.slats);
