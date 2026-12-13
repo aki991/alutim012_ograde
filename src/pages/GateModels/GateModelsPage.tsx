@@ -2,6 +2,7 @@ import { extraSpecKey } from '../../domain/models/spec';
 import { PencilRuler, Trash2 } from 'lucide-react';
 import { SpecEditor } from '../../components/models/SpecEditor';
 import { basicGateRows, type BomRow } from '../../domain/gates/basicBom';
+import { archFenceOf } from '../../domain/gates/archGate';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GateDrawingThumb } from '../../components/designer/PartsSvg';
@@ -29,7 +30,7 @@ const SLIDING: SlidingKind[] = [
   { id: 'sliding', title: 'Klizna kapija', subtitle: 'Klizi po šini u podu', preset: 'klizna_sina_rucna' },
   { id: 'sliding-self', title: 'Samostojeća klizna kapija', subtitle: 'Samonoseća, kolica i rep, bez šine', preset: 'samonoseca_rucna' },
   { id: 'sliding-radius', title: 'Radijus klizna kapija', subtitle: 'Platna spojena šarkama, svako na svojim točkićima; šina skreće u luk', preset: 'klizna_sina_rucna', radius: true },
-  { id: 'sliding-arch', title: 'Lučna klizna kapija', subtitle: 'Kontra luk gore (savijena cev), uspravne do luka; Γ vođica pozadi celom dužinom; klizi po šini', preset: 'klizna_sina_rucna', arch: true },
+  { id: 'sliding-arch', title: 'Lučna klizna kapija', subtitle: 'Tarabice modela ograde sa čepovima, vrhovi u kontra luku; savijena cev i Γ vođica pozadi; klizi po šini. Samo uz ograde sa prekidačem „Može lučna klizna kapija“', preset: 'klizna_sina_rucna', arch: true },
 ];
 /** velika sličica kao na stranici Modeli ograda (odnos 16:10) */
 const THUMB = { width: 330, height: 206 };
@@ -69,6 +70,8 @@ export default function GateModelsPage() {
   const currentModel = current && projectModelId(current.items);
   const shownModel = currentModel && !isTerraceModel(currentModel) ? currentModel : (allFenceModels(undefined, 'yard')[0]?.id ?? defaultModelId());
   const doradaModel = leafKeyOf(shownModel, customModels);
+  // lučna klizna kapija se pravi samo uz model ograde sa prekidačem „Može lučna klizna kapija“ (npr. vertikalne tarabice)
+  const archOk = Boolean(archFenceOf(shownModel, customModels));
   // sličice kapija: model ograde sa ramom (ako ga kapija od tog modela dobija)
   const [thumbModel, setThumbModel] = useState<string>(shownModel);
   const safeThumbModel = isTerraceModel(thumbModel as FenceModelId) ? shownModel : thumbModel;
@@ -120,7 +123,7 @@ export default function GateModelsPage() {
                 <p className="text-sm text-muted mt-0.5">{k.subtitle}</p>
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 mt-auto pt-4 [&>.btn]:whitespace-normal [&>.btn]:min-w-0">
                   <button className="btn flex-1 !px-2" data-testid={`rework-${tag}-${k.preset}`} title="Prikazuje crtež kapije (bez menjanja); za izmene sačuvajte kapiju kao nov tip" onClick={() => openSliding(k.preset, k.radius, k.arch)}><PencilRuler size={16} />Uredi model</button>
-                  <button className="btn btn-primary flex-1 !px-2" data-testid={`use-${tag}-${k.preset}`} onClick={() => startSliding({ preset: k.preset, radius: k.radius, arch: k.arch })}>Koristi model</button>
+                  {(!k.arch || archOk) && <button className="btn btn-primary flex-1 !px-2" data-testid={`use-${tag}-${k.preset}`} onClick={() => startSliding({ preset: k.preset, radius: k.radius, arch: k.arch, ...(k.arch ? { fenceModelId: shownModel } : {}) })}>Koristi model</button>}
                   <ActionsMenu label="Radnje modela" actions={[{ label: 'Sastavnica', onClick: () => setBasicBom({ title: k.title, rows: basicGateRows(k.arch ? 'arch' : k.radius ? 'radius' : k.preset, doradaModel, customModels, materials) }) }, { label: 'Obriši iz biblioteke', onClick: () => useAppStore.getState().hideModel(slidingHiddenKey(k.preset, k.radius, k.arch)), danger: true }]} />
                 </div>
               </div>

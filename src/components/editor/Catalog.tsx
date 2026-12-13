@@ -12,7 +12,7 @@ import { postHalfSum } from '../../domain/geometry/layout';
 import { gateClearWidth, gateFieldsFromModel, gateModelsFor } from '../../domain/gates/gateModels';
 import { specFromPreset, type SlidingPresetId } from '../../domain/gates/slidingAssembly';
 import { defaultRadius } from '../../domain/gates/radiusGate';
-import { ARCH_PREVIEW_ID, defaultArch } from '../../domain/gates/archGate';
+import { ARCH_PREVIEW_ID, archFenceOf, defaultArch } from '../../domain/gates/archGate';
 import type { CustomModel } from '../../domain/models/custom';
 import type { FenceModelId, Gate, GateType, PostType, Project } from '../../domain/models/types';
 import type { DragSource } from '../../hooks/useDragController';
@@ -260,7 +260,7 @@ ${GATE_DEFAULT_WIDTH[g.type]} × ${DEFAULT_GATE_HEIGHT_MM} mm`} thumb={<ElementT
                 onAdd={() => addElement(spec)} onDragStart={startDrag(spec, g.title)} />
             );
           })}
-          {!terrace && SLIDING_CARDS.filter((c) => visiblePreset(c.manual, c.radius, c.arch) || visiblePreset(c.motor, c.radius, c.arch)).map((c) => {
+          {!terrace && SLIDING_CARDS.filter((c) => (visiblePreset(c.manual, c.radius, c.arch) || visiblePreset(c.motor, c.radius, c.arch)) && (!c.arch || archFenceOf(model, customModels))).map((c) => {
             const { chosen, selector } = gateSelector(c.id, 'sliding', c.id === 'sliding-self' ? 'cantilever' : 'ground_rail', c.id === 'sliding-self' || c.arch ? (c.arch ? false : undefined) : !!c.radius, !!c.arch);
             const tid = (p: SlidingPresetId) => (c.arch ? `cat-arch-${p}-add` : c.radius ? `cat-radius-${p}-add` : `cat-sliding-${p}-add`);
             return (

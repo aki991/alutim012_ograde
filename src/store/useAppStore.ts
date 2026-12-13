@@ -20,7 +20,7 @@ import { drawnFrameOf, framedModelId, hasRealFrame, suggestFrameMaterial, wantsG
 import { RAM_TUBE_DEFAULT_MM, isTubesModel, tubesDims } from '../domain/models/tubes';
 import { presetTitle, slidingForModel, specFromPreset, type SlidingSpec } from '../domain/gates/slidingAssembly';
 import { defaultRadius, panelWidthOf } from '../domain/gates/radiusGate';
-import { archLeaf, archModelId, defaultArch, type ArchSpec } from '../domain/gates/archGate';
+import { archFenceOf, archLeaf, archModelId, archSpecFor, type ArchSpec } from '../domain/gates/archGate';
 import { defaultGateConfig, gateClearWidth, gateConfigFromGate, gateFieldsFromModel, GATE_TYPE_LABELS, leafKeyOf, postDimsOf, withModelPosts } from '../domain/gates/gateModels';
 import { postHalfSum } from '../domain/geometry/layout';
 import { editScopeTargets, propagateItemChange, type EditScope } from '../domain/geometry/editScope';
@@ -206,7 +206,7 @@ interface AppState {
   startSlidingDorada: (presetId: import('../domain/gates/slidingAssembly').SlidingPresetId, fenceModelId?: string, radius?: boolean, arch?: boolean) => string;
   /** izmena modela klizne kapije; projekti koji su ga već koristili imaju svoju kopiju i ne menjaju se */
   /** nov projekat sa kliznom kapijom iz polazne varijante ili iz modela */
-  newProjectFromSliding: (source: { preset: import('../domain/gates/slidingAssembly').SlidingPresetId; radius?: boolean; arch?: boolean }) => string | null;
+  newProjectFromSliding: (source: { preset: import('../domain/gates/slidingAssembly').SlidingPresetId; radius?: boolean; arch?: boolean; /** model ograde novog projekta */ fenceModelId?: FenceModelId }) => string | null;
 }
 
 /** Element čiji model više ne postoji (obrisan nacrtani model) prelazi na podrazumevani model, da se projekat i dalje otvara. */
@@ -1088,7 +1088,10 @@ export const useAppStore = create<AppState>((set, get) => {
       // visina kapije je ukupna visina od tla: visina krila + odstojanje donje ivice rama
       const d = specFromPreset(source.preset);
       // lučna kapija (kontra luk): krilo je automatski model sastavljen iz podešavanja luka (ram, savijena cev, uspravne, Γ vođica)
-      const arch = source.arch && d.spec.support === 'ground_rail' ? defaultArch() : null;
+      // nudi se samo uz model ograde sa prekidačem „Može lučna klizna kapija“; tarabice, čep i razmak su iz tog modela
+      const archFence = source.arch ? archFenceOf(projectModelId(cur.items) ?? get().editor.activeModelId, get().settings.customModels) : null;
+      if (source.arch && !archFence) return null;
+      const arch = archFence && d.spec.support === 'ground_rail' ? archSpecFor(archFence, get().materials) : null;
       const spec: SlidingSpec = { ...d.spec, drawnLeaf: true, heightTotal: true, ...(source.radius && !arch && d.spec.support === 'ground_rail' ? { radius: defaultRadius(d.frameWidth), name: 'Radijus klizna kapija' } : {}), ...(arch ? { arch, name: 'Lučna klizna kapija' } : {}) };
       const frameWidth = d.frameWidth; const heightMm = d.frameHeight + d.spec.frameBottomY; const opening: Gate['opening'] = 'right';
       const id = get().addElement({ kind: 'gate', gateType: 'sliding' });
@@ -1121,8 +1124,8 @@ export const useAppStore = create<AppState>((set, get) => {
       const fence = fenceModelId ?? defaultModelId();
       const sliding0 = slidingForModel(presetId, true);
       if (archOn && sliding0.support === 'ground_rail') {
-        // lučna kapija: krilo crta aplikacija iz podešavanja luka (ne iz modela ograde)
-        const arch = defaultArch();
+        // lučna kapija: krilo crta aplikacija iz podešavanja luka, sa tarabicama modela ograde (ako ga ima sa prekidačem)
+        const arch = archSpecFor(archFenceOf(fence, get().settings.customModels), get().materials);
         const sliding = { ...sliding0, arch, name: 'Lučna klizna kapija' };
         const model: CustomModel = { id, draft: true, name: `Lučna · ${sliding.actuation === 'motor' ? 'motorna' : 'ručna'}`, kind: 'gate', arch, widthMm: d.frameWidth, heightMm: d.frameHeight, color: 'RAL 7016', parts: archLeaf(arch, d.frameWidth, d.frameHeight, get().materials).parts, gate: { ...defaultGateConfig('sliding'), automation: sliding.actuation === 'motor', sliding }, updatedAt: new Date().toISOString() };
         const customModels = [...(get().settings.customModels ?? []), model];
@@ -1143,7 +1146,7 @@ export const useAppStore = create<AppState>((set, get) => {
       return id;
     },
     newProjectFromSliding(source) {
-      const pid = get().newProject({ name: source.arch ? 'Novi projekat — lučna klizna kapija' : source.radius ? 'Novi projekat — radijus klizna kapija' : 'Novi projekat — klizna kapija' });
+      const pid = get().newProject({ name: source.arch ? 'Novi projekat — lučna klizna kapija' : source.radius ? 'Novi projekat — radijus klizna kapija' : 'Novi projekat — klizna kapija', ...(source.fenceModelId ? { modelId: source.fenceModelId } : {}) });
       const id = get().addSlidingGate(source);
       if (!id) { get().removeProject(pid); return null; }
       return pid;

@@ -59,7 +59,10 @@ export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, sk
   guideOff?: number;
   /** lokalni X stuba na koji se montira vođica: ako vođica ne leži na njemu, nosač je spaja sa stubom (mere vođice se ne menjaju) */
   postX?: [number, number];
-  /** lučna kapija sa Γ vođicom: valjci stoje na donjoj ploči ispod uspravnog kraka Γ (iznad je vodoravni krak), nosač ne prelazi preko krila */
+  /**
+   * lučna kapija sa Γ vođicom: Γ je iza krila (dvorište), pa je vođica na posebnom stubu u dvorištu; valjci stoje na donjoj ploči
+   * ispod vodoravnog kraka Γ i hvataju uspravni krak sa obe strane
+   */
   guideUnder?: boolean;
 }) {
   // Klizno krilo je sa strane dvorišta (iza stubova gledano sa ulice), pa je ceo okov ogledalo po Z oko ravni krila: ručka, zasun, letva i motor
@@ -72,20 +75,22 @@ export function SlidingParts3D({ components, moving, mapX, hex, z: zLeaf = 0, sk
   const gHalf = guideHalf ?? leafHalf;
   // deo krila koji vođica hvata može da viri ispred rama ka stubu (Γ vođica lučne kapije): stub je iza njega
   const face = postFace ?? -(Math.max(leafHalf, guideOffWorld + gHalf) + rollerD + 14);
+  // lučna kapija: lice stuba vođice u dvorištu, iza spoljnog valjka
+  const yardFace = guideOff + gHalf + rollerD + 14;
   return (
     <group position={[0, 0, zLeaf]} scale={[1, 1, -1]}>
       {list.map((c) => {
         const depth = c.depth ?? DEPTH[c.key] ?? 40;
         const { color, metal } = roleHex(c.role, hex);
         const m = mat(color, metal);
-        if (c.key === 'upperGuide') return <GuideBracket key={c.key} c={c} material={m} mapX={mapX} z={z} face={face} leafHalf={gHalf} off={guideOff} rollerD={rollerD} postX={postX} under={guideUnder} />;
+        if (c.key === 'upperGuide') return <GuideBracket key={c.key} c={c} material={m} mapX={mapX} z={z} face={guideUnder ? yardFace : face} leafHalf={gHalf} off={guideOff} rollerD={rollerD} postX={postX} under={guideUnder} />;
         if (c.key === 'catch') return <CatchClip key={c.key} c={c} material={m} mapX={mapX} z={z} face={face} leafHalf={leafHalf} />;
         if (c.key === 'latchReceiver') return <LatchPlate key={c.key} c={c} material={m} mapX={mapX} z={z + leafHalf + LATCH_DEPTH / 2} face={face - leafHalf - LATCH_DEPTH / 2} />;
         if (c.key === 'carriages') return <Carriages key={c.key} c={c} material={m} mapX={mapX} z={z} />;
         if (c.key === 'guideRollers') return <GuideRollers key={c.key} c={c} material={m} mapX={mapX} z={z + guideOff} leafHalf={gHalf} />;
         // poseban stub vođice je iza vođice (ne probija krilo); ručka i zasun su na spoljnoj (prednjoj) strani krila, ne u njemu
         const fz = frontZ(c.key, leafHalf, depth);
-        const zc = c.key === 'guidePost' ? z + face - 40 : fz !== null ? z + fz : z;
+        const zc = c.key === 'guidePost' ? (guideUnder ? z + yardFace + 40 : z + face - 40) : fz !== null ? z + fz : z;
         const dp = depth;
         return (
           <group key={c.key} name={`sliding-${c.key}`}>
@@ -113,19 +118,13 @@ function GuideBracket({ c, material, mapX, z, face, leafHalf, off, rollerD, post
     const pm = (pa + pb) / 2;
     if (pa > b) arm = [b, pm]; else if (pb < a) arm = [pm, a];
   }
-  // lučna kapija: prečka nosača je dole (ispod uspravnog kraka Γ), bez prednje ploče — iznad kraka je vodoravni krak Γ
+  // lučna kapija: stub vođice je u dvorištu (face > 0); ploča na stubu i donja prečka ispod uspravnog kraka Γ, do unutrašnjeg valjka
   if (under) {
-    const zFrontU = off + leafHalf + rollerD + 2; // do spoljne ivice prednjeg valjka (između Γ i rama)
+    const zIn = off - leafHalf - rollerD - 2; // unutrašnja ivica valjka uz krilo
     return (
       <group name="sliding-upperGuide" userData={{ under: true }}>
-        {arm && (
-          <group name="sliding-upperGuide-arm">
-            <mesh geometry={boxGeometry} material={material} position={[(arm[0] + arm[1]) / 2, r.y + r.h / 2, z + zBack + 5]} scale={[Math.abs(arm[1] - arm[0]), r.h, 10]} castShadow />
-            <mesh geometry={boxGeometry} material={material} position={[(arm[0] + arm[1]) / 2, r.y + 4, z + (zBack + zFrontU) / 2]} scale={[Math.abs(arm[1] - arm[0]), 8, Math.abs(zFrontU - zBack)]} castShadow />
-          </group>
-        )}
-        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + r.h / 2, z + zBack + 5]} scale={[gw, r.h, 10]} castShadow />
-        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + 4, z + (zBack + zFrontU) / 2]} scale={[gw, 8, Math.abs(zFrontU - zBack)]} castShadow />
+        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + r.h / 2, z + face - 5]} scale={[gw, r.h, 10]} castShadow />
+        <mesh geometry={boxGeometry} material={material} position={[cx, r.y + 4, z + (zIn + face) / 2]} scale={[gw, 8, Math.abs(face - zIn)]} castShadow />
       </group>
     );
   }

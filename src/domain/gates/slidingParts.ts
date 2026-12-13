@@ -202,10 +202,11 @@ export const partDef = (key: string): PartDef | undefined => PART_DEFS.find((p) 
  * Da li je deo postavljen na kapiju. Krilo (ram, U-profili, prečke) postoji samo kad nije nacrtano u crtanju modela. Bez spiska
  * postavljenih delova (polazne varijante, stari poslovi) postavljeni su svi delovi varijante, a stub vođice samo po izboru.
  */
-export function isPartOn(s: Pick<SlidingSpec, 'enabled' | 'drawnLeaf' | 'guidePost'>, key: string): boolean {
+export function isPartOn(s: Pick<SlidingSpec, 'enabled' | 'drawnLeaf' | 'guidePost'> & { arch?: SlidingSpec['arch'] }, key: string): boolean {
   const def = partDef(key);
   if (def?.leaf) return !s.drawnLeaf;
-  if (key === 'guidePost') return Boolean(s.enabled?.guidePost ?? s.guidePost);
+  // lučna kapija sa Γ vođicom: Γ je iza krila (dvorište), pa vođica ne može na stub ograde — uvek ima svoj stub u dvorištu
+  if (key === 'guidePost') return Boolean(s.arch?.guide.on) || Boolean(s.enabled?.guidePost ?? s.guidePost);
   return s.enabled ? Boolean(s.enabled[key]) : true;
 }
 

@@ -195,6 +195,8 @@ export interface CustomModel {
   arch?: import('../gates/archGate').ArchSpec;
   /** krilo lučne kapije napravljeno za kapiju u projektu (nevidljivo u spiskovima modela) */
   archAuto?: boolean;
+  /** model ograde (tarabice): uz njega se nudi lučna klizna kapija, sastavljena od njegovih tarabica (prekidač u crtanju modela) */
+  archGate?: boolean;
 }
 
 export interface PostLayout { spacingMm?: number; leftMm?: number; rightMm?: number }
@@ -428,9 +430,16 @@ export function zExtent(items: { part: CustomPart; shape: MatShape }[]): { z0: n
 /** delovi Γ vođice lučne klizne kapije (nisu deo tela krila: točkići, šina i prihvatnik stoje u sredini rama) */
 export const isArchGuidePart = (p: Pick<CustomPart, 'id'>): boolean => p.id === 'ar_gf' || p.id === 'ar_gl';
 
-/** dubina tela krila (bez Γ vođice lučne kapije), po kojoj se postavlja klizni okov */
+/** ram lučne klizne kapije (bočne stranice i donja prečka) */
+const ARCH_FRAME_IDS = new Set(['ar_l', 'ar_r', 'ar_b']);
+
+/**
+ * dubina tela krila po kojoj se postavlja klizni okov (točkići i šina pod sredinom rama); kod lučne kapije to je ram — tarabice, savijena
+ * cev i Γ vođica su iza njegove sredine (strana dvorišta)
+ */
 export function zBody(items: { part: CustomPart; shape: MatShape }[]): { z0: number; z1: number; mid: number; depth: number } | null {
-  const body = items.filter(({ part }) => !isArchGuidePart(part));
+  const frame = items.filter(({ part }) => ARCH_FRAME_IDS.has(part.id));
+  const body = frame.length ? frame : items.filter(({ part }) => !isArchGuidePart(part));
   return zExtent(body.length ? body : items);
 }
 
