@@ -1,5 +1,5 @@
 import { tolFormula } from './tolerance';
-import { ARCH_PREVIEW_ID, archModelAt, defaultArch, setArchMaterials } from '../gates/archGate';
+import { ARCH_COLOR, ARCH_PREVIEW_ID, archModelAt, defaultArch, setArchMaterials } from '../gates/archGate';
 import { profileCutData } from './profileCuts';
 import { applyCornerCut } from './cornerCut';
 import { endsLabel } from '../pricing/cutEnds';
@@ -55,7 +55,7 @@ export function registerCustomModels(models: CustomModel[] | undefined, material
   // ojačanje ugrađeno u crtež kapije (cevi i presečene prečke) se uklanja: projekat ga računa za stvarnu širinu krila
   for (const m of models ?? []) { if (m.derivedFrom) continue; if (m.arch) { const r = archModelAt(m, m.widthMm, m.heightMm, materials); REG.set(m.id, r); all[m.id] = defOf(r); continue; } const r = unbakeReinforce(m.gate?.leaves || m.gate?.hwDrawn ? leafOfPair(m, materials) : m); REG.set(m.id, r); all[m.id] = defOf(r); }
   // krilo lučne klizne kapije sa polaznim podešavanjima: sličice u katalogu i na stranici Modeli kapija (ne čuva se u podešavanjima)
-  if (!REG.has(ARCH_PREVIEW_ID)) { const r = archModelAt({ id: ARCH_PREVIEW_ID, name: 'Lučna klizna kapija', kind: 'gate', archAuto: true, arch: defaultArch(), widthMm: 3000, heightMm: 1500, color: 'RAL 7016', parts: [], updatedAt: '' }, 3000, 1500, materials); REG.set(ARCH_PREVIEW_ID, r); all[ARCH_PREVIEW_ID] = defOf(r); }
+  if (!REG.has(ARCH_PREVIEW_ID)) { const r = archModelAt({ id: ARCH_PREVIEW_ID, name: 'Lučna klizna kapija', kind: 'gate', archAuto: true, arch: defaultArch(), widthMm: 3000, heightMm: 1500, color: ARCH_COLOR, parts: [], updatedAt: '' }, 3000, 1500, materials); REG.set(ARCH_PREVIEW_ID, r); all[ARCH_PREVIEW_ID] = defOf(r); }
   // Varijante ostaju u registru i kad se odštikliraju, da postojeći projekti zadrže svoj crtež.
   const yard = [...FENCE_MODEL_LIST.filter((d) => !d.terrace), ...[...REG.values()].filter((m) => m.kind === 'fence')];
   for (const source of yard) {

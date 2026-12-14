@@ -20,7 +20,7 @@ import { drawnFrameOf, framedModelId, hasRealFrame, suggestFrameMaterial, wantsG
 import { RAM_TUBE_DEFAULT_MM, isTubesModel, tubesDims } from '../domain/models/tubes';
 import { presetTitle, slidingForModel, specFromPreset, type SlidingSpec } from '../domain/gates/slidingAssembly';
 import { defaultRadius, panelWidthOf } from '../domain/gates/radiusGate';
-import { archFenceOf, archLeaf, archModelId, archSpecFor, type ArchSpec } from '../domain/gates/archGate';
+import { ARCH_COLOR, archFenceOf, archLeaf, archModelId, archSpecFor, type ArchSpec } from '../domain/gates/archGate';
 import { defaultGateConfig, gateClearWidth, gateConfigFromGate, gateFieldsFromModel, GATE_TYPE_LABELS, leafKeyOf, postDimsOf, withModelPosts } from '../domain/gates/gateModels';
 import { postHalfSum } from '../domain/geometry/layout';
 import { editScopeTargets, propagateItemChange, type EditScope } from '../domain/geometry/editScope';
@@ -328,7 +328,7 @@ export const useAppStore = create<AppState>((set, get) => {
     const id = archModelId(spec);
     const list = get().settings.customModels ?? [];
     if (list.some((m) => m.id === id)) return id;
-    const stub: CustomModel = { id, name: 'Lučna klizna kapija', kind: 'gate', archAuto: true, arch: spec, widthMm: 3000, heightMm: 1500, color: color ?? 'RAL 7016', parts: [], updatedAt: new Date().toISOString() };
+    const stub: CustomModel = { id, name: 'Lučna klizna kapija', kind: 'gate', archAuto: true, arch: spec, widthMm: 3000, heightMm: 1500, color: color ?? ARCH_COLOR, parts: [], updatedAt: new Date().toISOString() };
     const customModels = [...list, stub];
     registerCustomModels(customModels, get().materials);
     set((s) => ({ settings: { ...s.settings, customModels } }));
@@ -1096,9 +1096,9 @@ export const useAppStore = create<AppState>((set, get) => {
       const frameWidth = d.frameWidth; const heightMm = d.frameHeight + d.spec.frameBottomY; const opening: Gate['opening'] = 'right';
       const id = get().addElement({ kind: 'gate', gateType: 'sliding' });
       if (!id) return null;
-      const archId = arch ? ensureArchModel(arch) : null;
+      const archId = arch ? ensureArchModel(arch, ARCH_COLOR) : null;
       get().mutate((p) => {
-        const q = updateItem(p, id, { sliding: spec, heightMm, opening, automation: spec.actuation === 'motor', automationType: 'sliding_motor', ...(archId ? { infillModelId: archId as FenceModelId, params: { ...(p.items.find((x) => x.id === id) as Gate).params, gateFrame: null } } : {}) } as Partial<Gate>);
+        const q = updateItem(p, id, { sliding: spec, heightMm, opening, automation: spec.actuation === 'motor', automationType: 'sliding_motor', ...(archId ? { color: ARCH_COLOR, infillModelId: archId as FenceModelId, params: { ...(p.items.find((x) => x.id === id) as Gate).params, gateFrame: null } } : {}) } as Partial<Gate>);
         return setOuterWidth(q, id, frameWidth + 2 * postHalfSum(q, indexOfItem(q, id)));
       });
       return id;
@@ -1127,7 +1127,7 @@ export const useAppStore = create<AppState>((set, get) => {
         // lučna kapija: krilo crta aplikacija iz podešavanja luka, sa tarabicama modela ograde (ako ga ima sa prekidačem)
         const arch = archSpecFor(archFenceOf(fence, get().settings.customModels), get().materials);
         const sliding = { ...sliding0, arch, name: 'Lučna klizna kapija' };
-        const model: CustomModel = { id, draft: true, name: `Lučna · ${sliding.actuation === 'motor' ? 'motorna' : 'ručna'}`, kind: 'gate', arch, widthMm: d.frameWidth, heightMm: d.frameHeight, color: 'RAL 7016', parts: archLeaf(arch, d.frameWidth, d.frameHeight, get().materials).parts, gate: { ...defaultGateConfig('sliding'), automation: sliding.actuation === 'motor', sliding }, updatedAt: new Date().toISOString() };
+        const model: CustomModel = { id, draft: true, name: `Lučna · ${sliding.actuation === 'motor' ? 'motorna' : 'ručna'}`, kind: 'gate', arch, widthMm: d.frameWidth, heightMm: d.frameHeight, color: ARCH_COLOR, parts: archLeaf(arch, d.frameWidth, d.frameHeight, get().materials).parts, gate: { ...defaultGateConfig('sliding'), automation: sliding.actuation === 'motor', sliding }, updatedAt: new Date().toISOString() };
         const customModels = [...(get().settings.customModels ?? []), model];
         registerCustomModels(customModels, get().materials);
         set((s) => ({ settings: { ...s.settings, customModels } }));

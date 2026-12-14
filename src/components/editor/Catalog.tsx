@@ -12,7 +12,7 @@ import { postHalfSum } from '../../domain/geometry/layout';
 import { gateClearWidth, gateFieldsFromModel, gateModelsFor } from '../../domain/gates/gateModels';
 import { specFromPreset, type SlidingPresetId } from '../../domain/gates/slidingAssembly';
 import { defaultRadius } from '../../domain/gates/radiusGate';
-import { ARCH_PREVIEW_ID, archFenceOf, defaultArch } from '../../domain/gates/archGate';
+import { ARCH_COLOR, ARCH_PREVIEW_ID, archFenceOf, defaultArch } from '../../domain/gates/archGate';
 import type { CustomModel } from '../../domain/models/custom';
 import type { FenceModelId, Gate, GateType, PostType, Project } from '../../domain/models/types';
 import type { DragSource } from '../../hooks/useDragController';
@@ -156,11 +156,11 @@ export function SlidingThumb({ preset, model, size, radius, arch }: { preset: Sl
     const leaf = arch ? archModel : model;
     const spec0 = leaf ? { ...d.spec, drawnLeaf: true, heightTotal: true } : d.spec;
     const spec = arch ? { ...spec0, arch: defaultArch() } : radius ? { ...spec0, radius: defaultRadius(d.frameWidth) } : spec0;
-    const g = createGate('sliding', { sliding: spec, heightMm: d.frameHeight + d.spec.frameBottomY, opening: 'right', automation: spec.actuation === 'motor', ...(leaf ? { infillModelId: leaf as FenceModelId } : {}) });
+    const g = createGate('sliding', { sliding: spec, heightMm: d.frameHeight + d.spec.frameBottomY, opening: 'right', automation: spec.actuation === 'motor', ...(leaf ? { infillModelId: leaf as FenceModelId } : {}), ...(arch ? { color: ARCH_COLOR } : {}) });
     const p = createProject('m', [g]);
     return setOuterWidth(p, g.id, d.frameWidth + 2 * postHalfSum(p, 0));
   }, `sl-${preset}-${arch ? archModel : model ?? ''}-${radius ? 'r' : ''}${arch ? 'a' : ''}`);
-  return <MiniThumb project={mini} grey={!arch && model ? isLightColor(FENCE_MODELS[model].defaultColor) : false} {...size} />;
+  return <MiniThumb project={mini} grey={arch ? isLightColor(ARCH_COLOR) : model ? isLightColor(FENCE_MODELS[model].defaultColor) : false} {...size} />;
 }
 
 /** kapije sa krilima, redom kako se nude u katalogu (klizne su posebne kartice sa izborom tipa) */

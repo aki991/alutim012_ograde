@@ -57,6 +57,9 @@ export const ARCH_PICKET_OVER = 80;
 /** polazne mere preseka kad materijal nije izabran (prema kapiji iz radionice) */
 export const ARCH_DEFAULT_TUBES = { frame: [80, 40], bent: [40, 20], picket: [80, 20], flange: [60, 20], leg: [80, 20] } as const;
 
+/** polazna boja lučne kapije: bele tarabice (RAL 9016) */
+export const ARCH_COLOR = 'RAL 9016';
+
 export const defaultArch = (): ArchSpec => ({ sagMm: 300, picketGapMm: 40, picketOverMm: ARCH_PICKET_OVER, guide: { on: true } });
 
 export const isArch = (s: { arch?: ArchSpec } | undefined | null): boolean => Boolean(s?.arch);

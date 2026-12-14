@@ -177,6 +177,10 @@ describe('lučna klizna kapija: okov i model u projektu', () => {
     expect(g.infillModelId).toBe(archModelId(g.sliding!.arch!));
     expect(p.name).toMatch(/lučna/);
     expect(g.sliding!.arch!.fenceModelId).toBe('cm_tarabice');
+    // osnovni model: bele tarabice
+    expect(g.color).toBe('RAL 9016');
+    expect(customModelOf(g.infillModelId)?.color).toBe('RAL 9016');
+    expect(customModelOf('cm_arch_preview')?.color).toBe('RAL 9016');
     expect(g.sliding!.arch!.picketGapMm).toBe(50);
     const rows = buildCutList(p, undefined, MATS);
     const parts = rows.map((r) => r.part).join(' | ');
