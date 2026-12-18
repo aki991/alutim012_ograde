@@ -5,7 +5,7 @@ import { ElementThumb, type ThumbKind } from './Catalog';
 import { useState } from 'react';
 import { newItemFor, type NewItemSpec } from '../../domain/geometry/newItem';
 import { applyPostType, insertItem, setOuterWidth, withConcretePosts } from '../../domain/geometry/operations';
-import { FENCE_MODELS, GATE_LABELS, isTerraceModel, projectModelId } from '../../domain/models/catalog';
+import { FENCE_MODELS, GATE_LABELS, isTerraceModel, MIXED_FAMILIES, mixesFamilies } from '../../domain/models/catalog';
 import { createCorner, createFence, createGate, createOpening } from '../../domain/models/factories';
 import type { FenceModelId, GateType, LayoutItem, Project } from '../../domain/models/types';
 import { heightRangeFor, validateRange, widthRangeFor } from '../../domain/validation/limits';
@@ -36,8 +36,8 @@ const buildItem = (k: Kind, modelId: FenceModelId, widthMm: number, heightMm: nu
 export function AddItemModal({ project, onClose }: { project: Project; onClose: () => void }) {
   const [kind, setKind] = useState<Kind | null>(null);
   const activeModel = useAppStore((s) => s.editor.activeModelId);
-  const projectModel = projectModelId(project.items); // projekat ima jedan model: nudi se samo on
-  const [model, setModel] = useState<FenceModelId>(projectModel ?? activeModel);
+  // projekat može da ima više modela: nudi se izabrani model, a može se izabrati i drugi (iste vrste: dvorište ili terasa)
+  const [model, setModel] = useState<FenceModelId>(activeModel);
   const [width, setWidth] = useState('2000');
   const [height, setHeight] = useState(String(project.settings.defaultHeightMm));
   const [bend, setBend] = useState('90');
@@ -89,6 +89,7 @@ export function AddItemModal({ project, onClose }: { project: Project; onClose: 
     const item = (kind.corner ? { ...base, bendDeg: Number(bend) } : { ...base, widthMm: Math.round(Number(width)), heightMm: Math.round(Number(height)) }) as LayoutItem;
     const postChoice = kind.fence && isTerraceModel(model) ? 'auto' : post; // stubovi ograde za terasu su deo ograde
     const st = useAppStore.getState();
+    if ((kind.fence || kind.gate) && mixesFamilies(project, model)) { st.setNotice(MIXED_FAMILIES); onClose(); return; }
     if (kind.fence || kind.gate) st.setActiveModel(model);
     st.mutate((p) => {
       let q = insertItem(p, item, p.items.length);
@@ -108,10 +109,10 @@ export function AddItemModal({ project, onClose }: { project: Project; onClose: 
       footer={<div className="flex justify-between w-full"><button className="btn" onClick={() => setKind(null)}>Nazad</button><button className="btn btn-primary" data-testid="add-apply" disabled={!ok} onClick={add}>Dodaj</button></div>}
     >
       <div className="grid gap-3" data-testid="add-form" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); add(); } }}>
-        {(kind.fence || kind.gate) && !projectModel && (
+        {(kind.fence || kind.gate) && (
           <label className="grid gap-1"><span className="label">Model ispune</span>
             <select className="input" data-testid="add-model" value={model} onChange={(e) => setModel(e.target.value as FenceModelId)}>
-              {allFenceModels().filter((m) => !kind.gate || !isTerraceModel(m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {allFenceModels(model).filter((m) => (!kind.gate || !isTerraceModel(m.id)) && !mixesFamilies(project, m.id as FenceModelId)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </label>
         )}

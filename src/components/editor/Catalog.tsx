@@ -4,7 +4,7 @@ import { FEATURES } from '../../config/features';
 import { allFenceModels } from '../../domain/models/customRegistry';
 import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { defaultModelId, FENCE_MODELS, GATE_LABELS, POST_LABELS, isLightColor, isTerraceModel, projectModelId } from '../../domain/models/catalog';
+import { defaultModelId, FENCE_MODELS, GATE_LABELS, POST_LABELS, isLightColor, isTerraceModel } from '../../domain/models/catalog';
 import { createFence, createGate, createOpening, createProject, DEFAULT_FENCE_HEIGHT_MM, DEFAULT_FENCE_WIDTH_MM, DEFAULT_GATE_HEIGHT_MM } from '../../domain/models/factories';
 import { GATE_DEFAULT_WIDTH } from '../../domain/models/catalog';
 import { applyPostType, setOuterWidth } from '../../domain/geometry/operations';
@@ -188,7 +188,8 @@ export const slidingHiddenKey = (preset: SlidingPresetId, radius?: boolean, arch
 export function Catalog({ onBeginDrag }: { onBeginDrag: (source: DragSource, e: { clientX: number; clientY: number }) => void }) {
   const storeModel = useAppStore((s) => s.editor.activeModelId);
   const project = useCurrentProject();
-  const model = (project && projectModelId(project.items)) ?? storeModel; // ograda koju projekat već ima
+  // model novih elemenata: projekat može da ima više modela ograda i kapija; izbor ne menja elemente koji su već nacrtani
+  const model = storeModel;
   const { addElement, mutate } = useAppStore.getState();
   const selection = useAppStore((s) => s.editor.selection);
   const hidden = useAppStore((s) => s.settings.hiddenModels);
@@ -197,11 +198,7 @@ export function Catalog({ onBeginDrag }: { onBeginDrag: (source: DragSource, e: 
 
   const startDrag = (spec: NewElementSpec, label: string) => (e: React.PointerEvent) => onBeginDrag({ kind: 'new', spec, label }, e);
 
-  const changeModel = (m: FenceModelId) => {
-    const st = useAppStore.getState();
-    if (project && project.items.length > 0) st.setItemModel('', m); // isti model na celoj ogradi
-    else st.setActiveModel(m);
-  };
+  const changeModel = (m: FenceModelId) => useAppStore.getState().setActiveModel(m);
   const applyPost = (type: PostType) => mutate((p) => applyPostType(p, type, selection?.type === 'post' ? selection.id : undefined));
   const visiblePreset = (id: SlidingPresetId, radius?: boolean, arch?: boolean) => !hidden?.includes(slidingHiddenKey(id, radius, arch));
   // moji modeli kapija nacrtani od izabrane ograde: padajući meni uz osnovnu kapiju; podrazumevana je unapred izabrana
@@ -219,7 +216,7 @@ export function Catalog({ onBeginDrag }: { onBeginDrag: (source: DragSource, e: 
     <section className="card p-3" data-testid="catalog" aria-label="Katalog elemenata">
       <div className="flex flex-wrap items-center gap-2 pb-3">
         <div className="flex flex-wrap items-center gap-2 min-w-0 w-full text-sm font-medium">
-          <span>Model ograde</span>
+          <span title="Model za platna i kapije koje dodajete. Elementi koji su već nacrtani zadržavaju svoj model; menja se u podešavanjima elementa ili projekta.">{project && project.items.length > 0 ? 'Model novih elemenata' : 'Model ograde'}</span>
           {FEATURES.terraceFences && (
             <ChoiceGroup label="Vrsta ograde" testId="fence-family" value={terrace ? 'terrace' : 'yard'}
               options={[{ value: 'yard', label: 'Dvorište', testId: 'family-yard' }, { value: 'terrace', label: 'Terasa', testId: 'family-terrace' }]}

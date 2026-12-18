@@ -1,7 +1,7 @@
 import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { cutOptions } from '../../domain/pricing/cutting';
 import { CornerCutSettings } from './CornerCutSettings';
-import { colorHex } from '../../domain/models/catalog';
+import { colorHex, itemModelId, projectModelIds } from '../../domain/models/catalog';
 import { isTerraceBoundary, parseTerracePostId, patchTerracePost, restoreTerracePosts, setTerracePostsEnabled } from '../../domain/geometry/terracePosts';
 import { hasFreeStairPickets } from '../../domain/models/sharedTerrace';
 import { setPostLengths } from '../../domain/geometry/operations';
@@ -263,8 +263,7 @@ function ProjectBasics({ project }: { project: Project }) {
   const advanced = useAppStore((st) => Boolean(st.settings.advancedLengths));
   const [confirmClear, setConfirmClear] = useState(false);
   const firstHeight = s.defaultHeightMm;
-  const modelId = projectModelId(project.items);
-  const modelItem = project.items.find((it) => it.kind !== 'opening');
+  const modelIds = projectModelIds(project.items);
   const cornerFence = project.items.find((item): item is FenceSection => {
     if (item.kind !== 'fence') return false;
     const model = customModelOf(item.modelId);
@@ -278,9 +277,6 @@ function ProjectBasics({ project }: { project: Project }) {
     });
   });
 
-  const mutateModel = (model: FenceModelId) => {
-    if (modelItem) useAppStore.getState().setItemModel(modelItem.id, model);
-  };
   const doFill = () => {
     const res = autoFillToFixedTotal(project);
     mutate(() => res.project);
@@ -291,9 +287,18 @@ function ProjectBasics({ project }: { project: Project }) {
     <Section title="Projekat" testId="panel-basics">
       <p className="text-xs text-muted mb-2">Zajednička podešavanja važe za ceo projekat.</p>
 
-      {modelId && <PropertyGroup title="Model projekta" testId="project-model">
-        <ModelSelect value={modelId} onChange={(m) => mutateModel(m)} />
-        <p className="text-xs text-muted">Promena modela obuhvata sva platna i kapije, nezavisno od opsega izmena elementa.</p>
+      {modelIds.length > 0 && <PropertyGroup title={modelIds.length > 1 ? 'Modeli u projektu' : 'Model projekta'} testId="project-model">
+        {modelIds.map((m) => {
+          const its = project.items.filter((it) => itemModelId(it) === m);
+          const fences = its.filter((it) => it.kind === 'fence').length; const gates = its.length - fences;
+          return (
+            <div key={m} data-testid={`project-model-${m}`}>
+              <ModelSelect value={m} label={modelIds.length > 1 ? `${[fences ? `${fences} ${fences === 1 ? 'platno' : 'platna'}` : '', gates ? `${gates} ${gates === 1 ? 'kapija' : 'kapije'}` : ''].filter(Boolean).join(', ')}` : 'Model projekta (svi elementi)'}
+                onChange={(to) => useAppStore.getState().replaceModel(m, to)} />
+            </div>
+          );
+        })}
+        <p className="text-xs text-muted">{modelIds.length > 1 ? 'Projekat ima više modela. Promena ovde menja sve elemente tog modela; jedan element se menja u njegovim podešavanjima.' : 'Promena modela obuhvata sva platna i kapije. Za drugi model samo na delu ograde izaberite model u katalogu pre dodavanja, ili ga promenite u podešavanjima elementa.'}</p>
       </PropertyGroup>}
       {project.items.some((it) => it.kind === 'fence' && isTerraceModel(it.modelId)) && <PropertyGroup title="Stubovi terase" testId="project-terrace-posts" help="Zasebni stubovi između platana mogu da se izostave. Nosači tarabica i prečki koji pripadaju nacrtanom modelu ostaju u ispuni. Klikom na pojedinačni stub menjate njegov presek, visinu ili ga brišete.">
         <ToggleField label="Postavljaj stubove između platana" testId="project-terrace-posts-enabled" checked={project.items.some((it) => it.kind === 'fence' && isTerraceModel(it.modelId) && it.params.slats?.postsEnabled !== false)} onLabel="Sa stubovima" offLabel="Bez stubova" onChange={(v) => mutate((p) => setTerracePostsEnabled(p, v))} />
@@ -360,13 +365,18 @@ function ProjectBasics({ project }: { project: Project }) {
         <ToggleField label="Podnožje ograda" testId="field-all-plinth" checked={layout.items.every((l) => l.item.kind !== 'fence' || l.plinthMm > 0)} onLabel="Sve ograde na podnožju" offLabel="Bez podnožja" onChange={(v) => mutate((p) => setAllPlinths(p, v))} />
       )}
       </PropertyGroup>
-      {modelItem && <>
-        {isRl10Model(modelId!) && <PropertyGroup title="Delovi sistema RL10 (ceo projekat)">
-          <NumberField label="Prečnik prečki (svi)" testId="field-bar" value={modelItem.params.barSizeMm} range={{ min: 8, max: 40 }} onCommit={(v) => mutate((p) => setRl10Params(p, { barSizeMm: v }), 'rl10-bar')} />
-          <Rl10Parts params={modelItem.params} />
-        </PropertyGroup>}
-        {isTubesModel(modelId!) && <TubesParts params={modelItem.params} />}
-      </>}
+      {/* delovi posebnih sistema: važe za elemente tog modela (projekat može da ima više modela) */}
+      {(() => {
+        const rl10 = project.items.find((it) => it.kind !== 'opening' && isRl10Model(itemModelId(it) ?? undefined));
+        const tubes = project.items.find((it) => it.kind !== 'opening' && isTubesModel((itemModelId(it) ?? '') as FenceModelId));
+        return <>
+          {rl10 && rl10.kind !== 'opening' && <PropertyGroup title="Delovi sistema RL10 (svi elementi RL10)">
+            <NumberField label="Prečnik prečki (svi)" testId="field-bar" value={rl10.params.barSizeMm} range={{ min: 8, max: 40 }} onCommit={(v) => mutate((p) => setRl10Params(p, { barSizeMm: v }), 'rl10-bar')} />
+            <Rl10Parts params={rl10.params} />
+          </PropertyGroup>}
+          {tubes && tubes.kind !== 'opening' && <TubesParts params={tubes.params} />}
+        </>;
+      })()}
       <PropertyGroup title="Radnje projekta">
       <button className="btn btn-sm btn-danger mt-2" disabled={project.items.length === 0} data-testid="btn-clear" onClick={() => setConfirmClear(true)}><Trash2 size={14} />Obriši sve elemente</button>
       {confirmClear && <ConfirmDialog title="Brisanje svih elemenata" danger confirmLabel="Obriši sve" message={`Biće obrisano svih ${project.items.length} elemenata. Radnju možete poništiti sa Ctrl+Z.`} onCancel={() => setConfirmClear(false)} onConfirm={() => { mutate((p) => ({ ...p, items: [], posts: [], updatedAt: new Date().toISOString() })); setConfirmClear(false); }} />}
@@ -388,10 +398,22 @@ function ProjectIdentity({ project }: { project: Project }) {
 }
 
 /* ---------- Model (padajući meni; menja se za sve elemente) ---------- */
-function ModelSelect({ value, onChange }: { value: FenceModelId; onChange: (m: FenceModelId) => void }) {
+function ModelSelect({ value, onChange, label = 'Model projekta (svi elementi)', testId = 'field-model', terrace }: { value: FenceModelId; onChange: (m: FenceModelId) => void; label?: string; testId?: string; /** samo modeli iste vrste (terasa / dvorište) */ terrace?: boolean }) {
+  const list = allFenceModels(value).filter((m) => terrace === undefined || m.id === value || isTerraceModel(m.id as FenceModelId) === terrace);
   return (
-    <SelectField stacked label="Model projekta (svi elementi)" testId="field-model" value={value} options={allFenceModels(value).map((m) => ({ value: m.id, label: m.name }))} onChange={onChange} />
+    <SelectField stacked label={label} testId={testId} value={value} options={list.map((m) => ({ value: m.id, label: m.name }))} onChange={onChange} />
   );
+}
+
+/** model ograde izabranog elementa (projekat može da ima više modela); važi za izabrani element, ili za sve izabrane */
+function ItemModelSelect({ project, id }: { project: Project; id: string }) {
+  const it = project.items.find((x) => x.id === id);
+  const m = it ? itemModelId(it) : null;
+  const multi = useAppStore((s) => s.editor.multi);
+  if (!it || !m || (it.kind === 'gate' && it.sliding?.arch)) return null;
+  const many = multi.length > 1 && multi.includes(id);
+  return <ModelSelect value={m} testId="field-item-model" label={many ? `Model ograde (${multi.length} izabrana elementa)` : it.kind === 'gate' ? 'Model ograde (krilo ove kapije)' : 'Model ograde (ovo platno)'}
+    terrace={isTerraceModel(m)} onChange={(to) => useAppStore.getState().setItemModel(id, to)} />;
 }
 
 /* ---------- Izabrani element ---------- */
@@ -497,7 +519,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
     body = (
       <>
         <PropertyGroup title="Osnovne mere i boja" testId="element-basics">
-        <div className="text-xs text-muted mb-1">Model: {def.name} · <button type="button" className="text-primary underline" onClick={() => window.dispatchEvent(new CustomEvent('open-project-props'))}>Model projekta</button></div>
+        <ItemModelSelect project={project} id={id} />
         {common}
         <ColorField stacked value={it.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={it.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
         <ValueSource source="Ručni unos" />
@@ -629,6 +651,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
       <>
         <PropertyGroup title="Mere i boja kapije">
         <GateDesignEntry project={project} gate={g} />
+        {!g.design?.template && <ItemModelSelect project={project} id={id} />}
         {g.sliding.drawnLeaf && <GateFrameBox gate={g} />}
         <ColorField stacked value={g.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={g.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
         </PropertyGroup>
@@ -644,6 +667,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
         <PropertyGroup title="Mere i boja kapije">
         <GateDesignEntry project={project} gate={g} />
         {common}
+        {!g.design?.template && <ItemModelSelect project={project} id={id} />}
         <GateFrameBox gate={g} />
         <GateModelPicker gate={g} />
         <ColorField stacked value={g.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={g.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
@@ -832,7 +856,7 @@ function PostPanel({ project, id }: { project: Project; id: string }) {
           <div className="flex gap-1.5 pb-1 flex-wrap">
             {[-90, -45, 45, 90].map((a) => (
               <button key={a} className="btn btn-sm" data-testid={`corner-${a}`} title="Dodaje novo platno posle ovog stuba, skrenuto za zadati ugao"
-                onClick={() => { const m = projectModelId(project.items); if (!m) return; st.addElement({ kind: 'fence', modelId: m }); st.patchPost(id, { turnDeg: a }); useAppStore.setState((x) => ({ editor: { ...x.editor, selection: { type: 'post', id }, multi: [] } })); }}>
+                onClick={() => { const m = itemModelId(project.items[project.items.length - 1]) ?? projectModelId(project.items); if (!m) return; st.addElement({ kind: 'fence', modelId: m }); st.patchPost(id, { turnDeg: a }); useAppStore.setState((x) => ({ editor: { ...x.editor, selection: { type: 'post', id }, multi: [] } })); }}>
                 {a > 0 ? '+' : ''}{a}°
               </button>
             ))}
@@ -1272,12 +1296,14 @@ function ScopeToggle({ project, id, kind, terrace = false }: { project: Project;
   const scope = useAppStore((s) => s.editor.scope ?? 'one');
   const setScope = useAppStore((s) => s.setEditScope);
   const one = kind === 'fence' ? 'Samo ovo platno' : 'Samo ova kapija';
-  const same = kind === 'fence' ? 'Sva platna' : 'Sve kapije';
+  // projekat sa više modela: opseg obuhvata samo elemente istog modela
+  const many = projectModelIds(project.items).length > 1;
+  const same = `${kind === 'fence' ? 'Sva platna' : 'Sve kapije'}${many ? ' ovog modela' : ''}`;
   const count = editScopeTargets(project, id, scope).length;
   return (
     <div className="mb-2" data-testid="edit-scope">
       <ScopeField testId="edit-scope-select" value={scope} onChange={setScope} count={count}
-        options={[{ value: 'one', label: one }, { value: 'same', label: same }, { value: 'all', label: terrace ? 'Platna i stepenište' : 'Platna i kapije' }]} />
+        options={[{ value: 'one', label: one }, { value: 'same', label: same }, { value: 'all', label: `${terrace ? 'Platna i stepenište' : 'Platna i kapije'}${many ? ' ovog modela' : ''}` }]} />
     </div>
   );
 }

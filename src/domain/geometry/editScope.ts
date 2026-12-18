@@ -1,4 +1,5 @@
 const touch = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
+import { itemModelId } from '../models/catalog';
 import type { LayoutItem, Project } from '../models/types';
 
 /**
@@ -6,6 +7,7 @@ import type { LayoutItem, Project } from '../models/types';
  *  one  — samo izabrani element,
  *  same — svi elementi iste vrste (sva platna, odnosno sve kapije),
  *  all  — sva platna i sve kapije (kod ograde za terasu: sva platna i stepenište).
+ * Projekat može da ima više modela: izmena važi samo za elemente istog modela kao izabrani (mere i ispuna jednog modela ne idu na drugi).
  */
 export type EditScope = 'one' | 'same' | 'all';
 
@@ -13,9 +15,11 @@ export type EditScope = 'one' | 'same' | 'all';
 export function editScopeTargets(project: Project, id: string, scope: EditScope): string[] {
   const source = project.items.find((it) => it.id === id);
   if (!source || (source.kind !== 'fence' && source.kind !== 'gate')) return [];
+  const model = itemModelId(source);
   return project.items.filter((it) => {
     if (it.id === id) return true;
     if (scope === 'one' || (it.kind !== 'fence' && it.kind !== 'gate')) return false;
+    if (itemModelId(it) !== model) return false;
     if (it.kind === 'fence' && it.stair && !(scope === 'all' && source.kind === 'fence')) return false;
     return it.kind === source.kind || scope === 'all';
   }).map((it) => it.id);

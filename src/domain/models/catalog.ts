@@ -189,6 +189,12 @@ export const REMOVED_MODELS: ReadonlySet<string> = new Set(['h_narrow', 'h_board
 export const YARD_MODEL_LIST: readonly FenceModelDef[] = MODEL_LIST.filter((m) => !m.terrace && !REMOVED_MODELS.has(m.id));
 export const TERRACE_MODEL_LIST: readonly FenceModelDef[] = MODEL_LIST.filter((m) => m.terrace);
 export const TERRACE_NO_GATES = 'Ograde za terase nemaju kapije.';
+export const MIXED_FAMILIES = 'Ograde za terase i ograde za dvorište ne mogu u isti projekat. Napravite poseban projekat.';
+/** da li bi element modela `modelId` u projektu pomešao ograde za terase i dvorišne ograde */
+export function mixesFamilies(project: { items: ReadonlyArray<ModelSource> }, modelId: FenceModelId): boolean {
+  const terrace = isTerraceModel(modelId);
+  return projectModelIds(project.items).some((m) => isTerraceModel(m) !== terrace);
+}
 
 /**
  * Od čega se ograda pravi (profili): podatak radnika ALU TIM-a prema fotografijama uzoraka. NIJE potvrđeno u cenovniku ni
@@ -412,7 +418,32 @@ type GateFenceSource = { infillModelId: FenceModelId; design?: { template?: { pr
  */
 export const fenceModelOfGate = (g: GateFenceSource): FenceModelId => gateFenceResolver?.(g.infillModelId, g.design?.template?.prev?.infillModelId) ?? g.infillModelId;
 
-/** Model ograde koji projekat već ima (prvo polje ili kapija); null za projekat bez elemenata. Katalog i dodavanje nude taj model. */
+type ModelSource = { kind: string; modelId?: FenceModelId; infillModelId?: FenceModelId; design?: GateFenceSource['design'] };
+
+/** Model ograde elementa: polje → njegov model, kapija → ograda od koje je krilo (lučna kapija i prazan otvor nemaju model ograde). */
+export function itemModelId(it: ModelSource): FenceModelId | null {
+  if (it.kind === 'fence' && it.modelId) return it.modelId;
+  if (it.kind === 'gate' && it.infillModelId && !String(it.infillModelId).startsWith('cm_arch_')) return fenceModelOfGate({ infillModelId: it.infillModelId, design: it.design });
+  return null;
+}
+
+/** Svi modeli ograda u projektu, redom kojim se prvi put javljaju (projekat može da ima više modela ograda i kapija). */
+export function projectModelIds(items: ReadonlyArray<ModelSource>): FenceModelId[] {
+  const out: FenceModelId[] = [];
+  for (const it of items) { const m = itemModelId(it); if (m && !out.includes(m)) out.push(m); }
+  return out;
+}
+
+/** Model poslednjeg elementa sa modelom (nastavak rada u projektu: novi elementi su tog modela); null bez elemenata. */
+export function lastModelId(items: ReadonlyArray<ModelSource>): FenceModelId | null {
+  for (let i = items.length - 1; i >= 0; i--) { const m = itemModelId(items[i]); if (m) return m; }
+  return null;
+}
+
+/**
+ * Model ograde prvog elementa sa modelom; null za projekat bez elemenata. Projekat može da ima više modela (vidi projectModelIds):
+ * ovo je samo prvi od njih (npr. za naziv ili sličicu projekta).
+ */
 export function projectModelId(items: ReadonlyArray<{ kind: string; modelId?: FenceModelId; infillModelId?: FenceModelId; design?: GateFenceSource['design'] }>): FenceModelId | null {
   for (const it of items) {
     if (it.kind === 'fence' && it.modelId) return it.modelId;

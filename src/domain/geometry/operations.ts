@@ -19,11 +19,16 @@ export function indexOfItem(p: Project, id: string): number {
 function syncRodCounts(p: Project, preferId?: string): Project {
   const withRods = p.items.filter((it): it is FenceSection => it.kind === 'fence' && !!FENCE_MODELS[it.modelId].rods);
   if (withRods.length < 2) return p;
-  const source = withRods.find((it) => it.id === preferId) ?? withRods[0];
-  const count = source.params.barCount ?? FENCE_MODELS[source.modelId].rods!.default;
+  // svaki model sa prečkama posebno (projekat može da ima više modela)
+  const counts = new Map<string, number>();
+  for (const it of withRods) {
+    if (counts.has(it.modelId) && it.id !== preferId) continue;
+    counts.set(it.modelId, it.params.barCount ?? FENCE_MODELS[it.modelId].rods!.default);
+  }
   let changed = false;
   const items = p.items.map((it) => {
-    if (it.kind !== 'fence' || !FENCE_MODELS[it.modelId].rods || it.modelId !== source.modelId || it.params.barCount === count) return it;
+    const count = it.kind === 'fence' ? counts.get(it.modelId) : undefined;
+    if (it.kind !== 'fence' || count === undefined || it.params.barCount === count) return it;
     changed = true;
     return { ...it, params: { ...it.params, barCount: count } };
   });
@@ -327,8 +332,15 @@ export function changeModel(p: Project, id: string, modelId: FenceModelId): Proj
 
 /** Menja model svih ograda i kapija u projektu (svaki dobija boju i parametre novog modela). */
 export function changeModelAll(p: Project, modelId: FenceModelId): Project {
+  return changeModelOf(p, p.items.map((it) => it.id), modelId);
+}
+
+/** Menja model zadatih ograda i kapija (svaki dobija boju i parametre novog modela); ostali elementi zadržavaju svoj model. */
+export function changeModelOf(p: Project, ids: readonly string[], modelId: FenceModelId): Project {
   const def = FENCE_MODELS[modelId];
+  const set = new Set(ids);
   const items = p.items.map((it) => {
+    if (!set.has(it.id)) return it;
     if (it.kind === 'fence') return { ...it, modelId, color: def.defaultColor, materialId: def.materialId, params: { ...def.defaults } };
     // lučna klizna kapija ima svoje krilo (luk, uspravne, Γ vođica): model ograde ga ne menja
     if (it.kind === 'gate' && it.sliding?.arch) return it;

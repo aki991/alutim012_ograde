@@ -7,7 +7,7 @@ import { Rl10FieldArt, Rl10JointArt, Rl10PostArt } from '../fences/Rl10Art';
 import { isStairPost, stairGroupAt, stairGroupSummary, stairProfile } from '../../domain/geometry/stair';
 import { memo } from 'react';
 import { activeLeafIndex, doubleLeafBoxes, swingLeafBoxes } from '../../domain/geometry/gates';
-import { computeLayout, isSpacer, outerWidthMm } from '../../domain/geometry/layout';
+import { computeLayout, fenceRuns, isSpacer, outerWidthMm } from '../../domain/geometry/layout';
 import { cornerInfo, isCorner } from '../../domain/geometry/corner';
 import { colorHex, isWoodColor, GATE_LABELS, hasLightFence, leftPostShared, postDrawnByItems, rodCountFor } from '../../domain/models/catalog';
 import type { Post, Project } from '../../domain/models/types';
@@ -154,6 +154,9 @@ const heightLabel = (g: HeightGroup) => `${HEIGHT_NAMES[g.kind]} H${g.mixed ? ' 
 /** koliko piksela uspravni natpis kote visine viri iznad vrha kote (kad ne staje uz nju) */
 const heightLabelOverflowPx = (g: HeightGroup, scale: number) => Math.max(0, heightLabel(g).length * DIM_CHAR_PX + 8 - g.heightMm * scale);
 
+/** visina reda (px) za kotu dužine ograde između praznih otvora */
+const RUN_ROW = 50;
+
 export function frontViewMetrics(project: Project, scale: number, showDimensions: boolean, compact = false, withAdd = false) {
   const layout = computeLayout(project);
   const firstW = layout.posts[0]?.widthMm ?? 0;
@@ -166,7 +169,9 @@ export function frontViewMetrics(project: Project, scale: number, showDimensions
   const padR = compact ? COMPACT_PAD : (withAdd ? 120 : 40) / scale; // desno ostaje mesto za dugme +
   const overflow = showDimensions ? Math.max(0, ...heightGroups(project).map((g) => heightLabelOverflowPx(g, scale))) : 0;
   const padT = compact ? COMPACT_PAD : (showDimensions ? Math.max(vertical ? 116 : 74, 40 + overflow) + 46 * outerRows(layout) : 40) / scale;
-  const padB = compact ? COMPACT_PAD : (showDimensions ? 150 : 50) / scale; // dole: kote osa–osa, ukupna dužina i položaji stubova
+  // kota dužine ograde između praznih otvora: poseban red između kota osa–osa i ukupne dužine
+  const runRow = showDimensions && !compact && fenceRuns(layout).length ? RUN_ROW : 0;
+  const padB = compact ? COMPACT_PAD : (showDimensions ? 150 + runRow : 50) / scale; // dole: kote osa–osa, dužine ograde, ukupna dužina i položaji stubova
   const groundY = compact ? Math.max(layout.maxTopMm, 400) : Math.max(layout.maxTopMm, 800);
   // klizni sklopovi izlaze van elemenata (šina, rep, otvoren položaj, graničnik): crtež se širi da ih obuhvati; dole ima mesta za njihove kote
   const sl = slidingOverflow(layout.items, -firstW / 2, layout.occupiedMm - firstW / 2);
@@ -174,7 +179,7 @@ export function frontViewMetrics(project: Project, scale: number, showDimensions
   const vy = -padT;
   const vw = layout.occupiedMm + padL + padR + sl.left + sl.right;
   const vh = groundY + (compact ? 40 : GROUND_BAND) + padT + padB + (sl.any && showDimensions && !compact ? 130 / scale : 0) + (sl.any ? 300 : 0);
-  return { layout, vx, vy, vw, vh, groundY, padT, padB, firstW, lastW, widthPx: vw * scale, heightPx: vh * scale };
+  return { layout, vx, vy, vw, vh, groundY, padT, padB, firstW, lastW, runRow, widthPx: vw * scale, heightPx: vh * scale };
 }
 
 /** Skala (px/mm) pri kojoj ceo crtež staje u zadatu površinu. */
@@ -690,11 +695,24 @@ function FrontViewBase({ project, scale, options, selectedId, selectedType, sele
             })}
           </g>
 
+          {/* dužina ograde pre i posle praznog otvora: od spoljne ivice prvog do spoljne ivice poslednjeg stuba dela ograde */}
+          {m.runRow > 0 && (
+            <g data-testid="dim-run-chain">
+              {fenceRuns(layout).map((r) => (
+                <g key={`run-${r.from}`} data-testid="dim-run">
+                  <line x1={r.x1} y1={groundY + 4 * px} x2={r.x1} y2={groundY + 106 * px} stroke="#c4b5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
+                  <line x1={r.x2} y1={groundY + 4 * px} x2={r.x2} y2={groundY + 106 * px} stroke="#c4b5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
+                  <DimLine x1={r.x1} x2={r.x2} y={groundY + 100 * px} text={fmtMm(r.x2 - r.x1)} sub="dužina ograde" fs={fs} scale={scale} color="#6d28d9" />
+                </g>
+              ))}
+            </g>
+          )}
+
           {/* pozicije stubova */}
           {opts.showModular && layout.posts.filter((lp) => !opts.production || isProductionPost(lp.post)).map((lp) => (
             <g key={`pp-${lp.post.id}`}>
-              <line x1={lp.x} y1={groundY + 0} x2={lp.x} y2={groundY + 124 * px} stroke="#94a3b8" strokeWidth={1 * px} />
-              <text x={lp.x} y={groundY + 140 * px} textAnchor="middle" fontSize={10 * px} fill="#64748b">
+              <line x1={lp.x} y1={groundY + 0} x2={lp.x} y2={groundY + (124 + m.runRow) * px} stroke="#94a3b8" strokeWidth={1 * px} />
+              <text x={lp.x} y={groundY + (140 + m.runRow) * px} textAnchor="middle" fontSize={10 * px} fill="#64748b">
                 {`S${lp.index + 1}·${lp.x}`}
               </text>
             </g>
@@ -704,13 +722,13 @@ function FrontViewBase({ project, scale, options, selectedId, selectedType, sele
           {(() => {
             const full = `${fmtMm(layout.railingLengthMm)} (ukupna dužina)`;
             const fits = dimMode(layout.railingEndMm - layout.railingStartMm, scale, full) === 'full';
-            return <DimLine x1={layout.railingStartMm} x2={layout.railingEndMm} y={groundY + 100 * px} text={fits ? full : fmtMm(layout.railingLengthMm)} sub={fits ? undefined : 'ukupna dužina'} fs={fs * 1.1} scale={scale} edit={interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 ? { kind: 'total', id: items[0].id } : undefined} />;
+            return <DimLine x1={layout.railingStartMm} x2={layout.railingEndMm} y={groundY + (100 + m.runRow) * px} text={fits ? full : fmtMm(layout.railingLengthMm)} sub={fits ? undefined : 'ukupna dužina'} fs={fs * 1.1} scale={scale} edit={interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 ? { kind: 'total', id: items[0].id } : undefined} />;
           })()}
           {interactive && Math.abs(layout.railingLengthMm - layout.occupiedMm) < 0.1 && (() => {
             const x1 = layout.posts[0].x - layout.posts[0].widthMm / 2; const x2 = layout.posts[layout.posts.length - 1].x + layout.posts[layout.posts.length - 1].widthMm / 2;
             const full = `${fmtMm(layout.occupiedMm)} (ukupna dužina)`;
             const label = dimMode(x2 - x1, scale, full) === 'full' ? full : fmtMm(layout.occupiedMm);
-            return <LockIcon x={(x1 + x2) / 2 + (label.length * fs * 1.1 * 0.32) + fs * 1.4} y={groundY + 100 * px - fs * 0.5} size={fs * 0.7} locked={project.settings.totalMode === 'fixed'} kind="total" id={items[0].id} scale={scale} />;
+            return <LockIcon x={(x1 + x2) / 2 + (label.length * fs * 1.1 * 0.32) + fs * 1.4} y={groundY + (100 + m.runRow) * px - fs * 0.5} size={fs * 0.7} locked={project.settings.totalMode === 'fixed'} kind="total" id={items[0].id} scale={scale} />;
           })()}
 
           {/* visina */}

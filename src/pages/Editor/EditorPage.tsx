@@ -5,7 +5,7 @@ import { Catalog } from '../../components/editor/Catalog';
 import { CalcModal } from '../../components/editor/CalcModal';
 import { EditorCanvas } from '../../components/editor/EditorCanvas';
 import { PropertiesPanel } from '../../components/editor/PropertiesPanel';
-import { projectModelId } from '../../domain/models/catalog';
+import { MIXED_FAMILIES, mixesFamilies } from '../../domain/models/catalog';
 import { newItemFor } from '../../domain/geometry/newItem';
 import { insertItem, moveItem, setOuterWidth, withConcretePosts } from '../../domain/geometry/operations';
 import { useDragController, type DragSource, type DropTarget } from '../../hooks/useDragController';
@@ -77,7 +77,9 @@ function EditorWorkspace({ navigateAway }: { navigateAway: () => void }) {
       }
       const cur = st.projects.find((p) => p.id === st.editor.projectId);
       if (!cur) return;
-      const model = projectModelId(cur.items) ?? st.editor.activeModelId;
+      // novi element je izabranog modela (projekat može da ima više modela)
+      const model = (source.spec.kind === 'fence' || source.spec.kind === 'gate' ? source.spec.modelId : undefined) ?? st.editor.activeModelId;
+      if ((source.spec.kind === 'fence' || source.spec.kind === 'gate') && mixesFamilies(cur, model)) { st.setNotice(MIXED_FAMILIES); return; }
       // novi element ima mere i izgled ograde koja je već u projektu
       const sel = st.editor.selection;
       const { item, outerWidthMm: outer } = newItemFor(cur, source.spec, model, sel?.type === 'item' ? sel.id : null);

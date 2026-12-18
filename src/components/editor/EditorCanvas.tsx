@@ -4,7 +4,7 @@ import { Switch } from '../ui/Switch';
 import { Image as ImageIcon, Box, Columns2, Download, Eye, List, AlertTriangle, Loader2, PencilRuler, Save, Maximize2, Minimize2, Redo2, Ruler, ScanLine, SlidersHorizontal, Square, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { DragSource, DragView, DropTarget } from '../../hooks/useDragController';
-import { hasLightFence, projectModelId } from '../../domain/models/catalog';
+import { hasLightFence } from '../../domain/models/catalog';
 import type { Project } from '../../domain/models/types';
 import { useAppStore, type EditorView } from '../../store/useAppStore';
 import { saveNow } from '../../services/persistence';
@@ -94,7 +94,7 @@ export function EditorCanvas({ project, svgRef, areaRef, drag, onBeginDrag, regi
   const [addOpen, setAddOpen] = useState(false);
   const [dimEdit, setDimEdit] = useState<{ id: string; kind: DimKind } | null>(null);
   const storeModelId = useAppStore((s) => s.editor.activeModelId);
-  const activeModelId = projectModelId(project.items) ?? storeModelId;
+  const activeModelId = storeModelId; // model novih elemenata (projekat može da ima više modela)
   const multiPosts = useAppStore((s) => s.editor.multiPosts);
   const panRef = useRef<{ x: number; y: number; sl: number; st: number; moved: boolean } | null>(null);
   const justPanned = useRef(false);

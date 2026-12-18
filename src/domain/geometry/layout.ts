@@ -123,6 +123,30 @@ export function plinthBetween(left?: Post, right?: Post): Mm {
   return Math.max(0, ...[left, right].map((p) => (p?.type === 'concrete_plinth' ? (p.plinthMm ?? PLINTH_DEFAULT_MM) : 0)));
 }
 
+/** prazan otvor koji deli ogradu na delove (ugaoni spoj i tehnički razmak kapije to nisu) */
+export const isGap = (it: LayoutItem | undefined): boolean => it?.kind === 'opening' && it.bendDeg === undefined && !it.spacer;
+
+/**
+ * Delovi ograde između praznih otvora: od spoljne ivice prvog do spoljne ivice poslednjeg stuba svakog dela (stvarna dužina ograde pre i posle
+ * praznog polja). Prazno kad projekat nema prazan otvor: tada je to ukupna dužina.
+ */
+export function fenceRuns(layout: Pick<ProjectLayout, 'items' | 'posts'>): { from: number; to: number; x1: Mm; x2: Mm }[] {
+  if (!layout.items.some((li) => isGap(li.item))) return [];
+  const runs: { from: number; to: number }[] = [];
+  let cur: { from: number; to: number } | null = null;
+  for (const li of layout.items) {
+    if (isGap(li.item)) { if (cur) runs.push(cur); cur = null; continue; }
+    if (cur) cur.to = li.index; else cur = { from: li.index, to: li.index };
+  }
+  if (cur) runs.push(cur);
+  return runs.map((r) => {
+    const a = layout.posts[r.from]; const b = layout.posts[r.to + 1];
+    const x1 = (a?.x ?? layout.items[r.from].axisStart) - (a?.widthMm ?? 0) / 2;
+    const x2 = (b?.x ?? layout.items[r.to].axisEnd) + (b?.widthMm ?? 0) / 2;
+    return { ...r, x1, x2 };
+  });
+}
+
 export function computeLayout(project: Pick<Project, 'items' | 'posts'>): ProjectLayout {
   const { items, posts } = project;
   let x = 0;

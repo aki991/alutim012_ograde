@@ -67,7 +67,9 @@ export default function GateModelsPage() {
   const [choice, setChoice] = useState<CustomModel | null>(null);
   const [delAll, setDelAll] = useState(false);
   // ograda na sličicama: model iz otvorenog projekta; bez projekta prvi model sa stranice Modeli ograda
-  const currentModel = current && projectModelId(current.items);
+  // model novih elemenata otvorenog projekta (projekat može da ima više modela)
+  const activeModel = useAppStore((s) => s.editor.activeModelId);
+  const currentModel = current ? (activeModel ?? projectModelId(current.items)) : null;
   const shownModel = currentModel && !isTerraceModel(currentModel) ? currentModel : (allFenceModels(undefined, 'yard')[0]?.id ?? defaultModelId());
   const doradaModel = leafKeyOf(shownModel, customModels);
   // lučna klizna kapija se pravi samo uz model ograde sa prekidačem „Može lučna klizna kapija“ (npr. vertikalne tarabice)
@@ -84,9 +86,9 @@ export default function GateModelsPage() {
   const usedBy = (modelId: string): string[] => projects.filter((p) => p.items.some((it) => it.kind === 'gate' && it.infillModelId === modelId)).map((p) => p.name);
   const startNew = (m: CustomModel) => { const id = useAppStore.getState().newProjectFromGateModel(m.id); if (id) navigate(`/editor/${id}`); };
   const addToOpen = (m: CustomModel) => { if (useAppStore.getState().addGateFromModel(m.id) && current) navigate(`/editor/${current.id}`); };
-  // tip kapije važi samo uz ogradu za koju je nacrtan: u otvorenom projektu sa drugom ogradom se ne dodaje
   const openFence = current ? projectModelId(current.items) : null;
-  const fitsOpen = (m: CustomModel) => !openFence || !m.leafModelId || leafKeyOf(openFence, customModels) === m.leafModelId;
+  // projekat može da ima više modela: tip kapije se dodaje uz bilo koju dvorišnu ogradu (ograde za terase nemaju kapije)
+  const fitsOpen = (_m: CustomModel) => !openFence || !isTerraceModel(openFence);
   const useModel = (m: CustomModel) => { if (current) setChoice(m); else startNew(m); };
   const useBasic = (t: GateType) => navigate(`/editor/${useAppStore.getState().newProject({ modelId: shownModel, startGate: t, name: `Novi projekat — ${GATE_LABELS[t]}` })}`);
 
@@ -176,7 +178,7 @@ export default function GateModelsPage() {
           <p className="text-sm text-slate-600 mb-3">Trenutno je otvoren projekat <b>{current?.name}</b>.</p>
           <div className="flex flex-col gap-2">
             <button className="btn btn-primary justify-start" data-testid="gate-model-new-project" onClick={() => { startNew(choice); setChoice(null); }}>Napravi novi projekat sa ovom kapijom</button>
-            <button className="btn justify-start" data-testid="gate-model-add-to-open" disabled={!fitsOpen(choice)} onClick={() => { addToOpen(choice); setChoice(null); }}>Dodaj kapiju u otvoreni projekat{fitsOpen(choice) ? '' : ' (u projektu je druga ograda)'}</button>
+            <button className="btn justify-start" data-testid="gate-model-add-to-open" disabled={!fitsOpen(choice)} onClick={() => { addToOpen(choice); setChoice(null); }}>Dodaj kapiju u otvoreni projekat{fitsOpen(choice) ? '' : ' (ograda za terasu nema kapije)'}</button>
             <button className="btn justify-start" onClick={() => setChoice(null)}>Otkaži</button>
           </div>
         </Modal>

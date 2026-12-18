@@ -77,13 +77,12 @@ describe('tip kapije nije model ograde', () => {
     expect(gateModelChoices(st().settings.customModels, gateOf()).map((m) => m.id)).toEqual([TYPE.id]);
   });
 
-  it('tip se ne dodaje u projekat sa drugom ogradom', () => {
+  it('projekat sa više modela: tip kapije druge ograde se dodaje, a ograda projekta ostaje', () => {
     st().addElement({ kind: 'fence', modelId: H as FenceModelId });
-    expect(st().addGateFromModel(TYPE.id)).toBeNull();
-    expect(items()).toHaveLength(1);
-    expect(st().editor.notice).toMatch(/drugu ogradu/);
+    expect(st().addGateFromModel(TYPE.id)).not.toBeNull();
     expect(st().addGateFromModel(OTHER.id)).not.toBeNull();
-    expect(items()).toHaveLength(2);
+    expect(items()).toHaveLength(3);
+    expect((items()[0] as { modelId: string }).modelId).toBe(H);
   });
 
   it('promena modela ograde vraća kapiju sa tipom druge ograde na običnu kapiju nove ograde', () => {

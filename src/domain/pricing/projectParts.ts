@@ -1,4 +1,4 @@
-import { AUTOMATION_LABELS, FENCE_MODELS, HINGE_LABELS, LOCK_LABELS, POST_LABELS, projectModelId } from '../models/catalog';
+import { AUTOMATION_LABELS, FENCE_MODELS, HINGE_LABELS, LOCK_LABELS, POST_LABELS, itemModelId, projectModelIds } from '../models/catalog';
 import { isCustomModel } from '../models/customRegistry';
 import { materialShape } from '../models/materialShape';
 import { RAM_TUBE_MATERIAL, specFor, type ModelSpecs } from '../models/spec';
@@ -39,10 +39,11 @@ const FIXED_LABELS: Record<string, string> = {
 
 /** Svi delovi koji ulaze u sastavnicu projekta, po mestu u specifikaciji. Ručno nacrtani modeli se menjaju u svom crtežu. */
 export function projectParts(project: Project, materials: Material[], specs?: ModelSpecs): ProjectPart[] {
-  const modelId = projectModelId(project.items);
-  if (!modelId) return [];
-  const def = FENCE_MODELS[modelId];
-  const spec = specFor(modelId, specs).filter((p) => p.enabled);
+  // projekat može da ima više modela: nazivi i uloge mesta iz specifikacija svih modela
+  const modelIds = projectModelIds(project.items);
+  if (!modelIds.length) return [];
+  const defs = modelIds.map((m) => FENCE_MODELS[m]).filter(Boolean);
+  const spec = modelIds.flatMap((m) => specFor(m, specs)).filter((p) => p.enabled);
   const names = new Map<string, { names: string[]; linear: boolean }>();
   for (const p of spec) {
     const cur = names.get(p.materialId) ?? { names: [], linear: false };
@@ -59,7 +60,7 @@ export function projectParts(project: Project, materials: Material[], specs?: Mo
     seen.add(l.materialId);
     const n = names.get(l.materialId);
     const known = materials.find((m) => m.id === l.materialId);
-    const role: PartRole = l.materialId === def.materialId ? 'main' : l.materialId === def.railMaterialId ? 'rail' : l.materialId === RAM_TUBE_MATERIAL ? 'ram' : l.materialId === 'mat_alu_frame' ? 'frame' : null;
+    const role: PartRole = defs.some((d) => l.materialId === d.materialId) ? 'main' : defs.some((d) => l.materialId === d.railMaterialId) ? 'rail' : l.materialId === RAM_TUBE_MATERIAL ? 'ram' : l.materialId === 'mat_alu_frame' ? 'frame' : null;
     const currentId = project.partMaterials?.[l.materialId] ?? l.materialId;
     out.push({
       id: l.materialId,
@@ -74,7 +75,7 @@ export function projectParts(project: Project, materials: Material[], specs?: Mo
   return out;
 }
 
-export const partsEditable = (project: Project): boolean => { const m = projectModelId(project.items); return !!m && !isCustomModel(m); };
+export const partsEditable = (project: Project): boolean => projectModelIds(project.items).some((m) => !isCustomModel(m));
 
 const clamp = (v: number, r: { min: number; max: number }): number => Math.min(r.max, Math.max(r.min, v));
 
@@ -100,14 +101,21 @@ export function paramsForPart(modelId: string, role: PartRole, material: Materia
   return {};
 }
 
+/** da li specifikacija modela ima mesto sa tim materijalom (zamena menja mere samo elementima koji ga koriste) */
+const specUses = (modelId: string, materialId: string): boolean => {
+  const def = FENCE_MODELS[modelId as never];
+  return specFor(modelId as never, undefined).some((p) => p.materialId === materialId) || def?.materialId === materialId || def?.railMaterialId === materialId || materialId === RAM_TUBE_MATERIAL || materialId === 'mat_alu_frame';
+};
+
 /** Zamena materijala na mestu `partId` u celom projektu (null vraća materijal iz specifikacije); mere ograde se usklađuju. */
 export function setPartMaterial(project: Project, part: Pick<ProjectPart, 'id' | 'role'>, material: Material | null): Project {
   const next: Record<string, string> = { ...(project.partMaterials ?? {}) };
   if (material && material.id !== part.id) next[part.id] = material.id; else delete next[part.id];
-  const modelId = projectModelId(project.items);
-  const items: LayoutItem[] = material && modelId
+  // mere se usklađuju po modelu svakog elementa (projekat može da ima više modela)
+  const items: LayoutItem[] = material
     ? project.items.map((it) => {
-      if (it.kind === 'opening') return it;
+      const modelId = it.kind === 'opening' ? null : itemModelId(it);
+      if (it.kind === 'opening' || !modelId || !specUses(modelId, part.id)) return it;
       const patch = paramsForPart(modelId, part.role, material, it.params);
       return Object.keys(patch).length ? ({ ...it, params: { ...it.params, ...patch } } as LayoutItem) : it;
     })

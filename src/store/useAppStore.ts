@@ -8,12 +8,12 @@ import { withSquareGlassMaterials, withTerraceMaterials } from '../data/terraceM
 import { createSeedData } from '../data/seed';
 import { loadAll, saveAll, wipeAll } from '../db';
 import {
-  changeColor, changeFinish, changeModelAll, widthChangeProblem, setItemsWidth, duplicateItem, indexOfItem, insertItem, moveItemBy, setItemPostsRemoved, setOuterWidth, withConcretePosts, updateItem, updateItemParams, updatePost,
+  changeColor, changeFinish, changeModelOf, widthChangeProblem, setItemsWidth, duplicateItem, indexOfItem, insertItem, moveItemBy, setItemPostsRemoved, setOuterWidth, withConcretePosts, updateItem, updateItemParams, updatePost,
 } from '../domain/geometry/operations';
 import { newItemFor } from '../domain/geometry/newItem';
 import { computeLayout } from '../domain/geometry/layout';
 import { removeStair, setStairGroup } from '../domain/geometry/stairOps';
-import { defaultModelId, FENCE_MODELS, REMOVED_MODELS, TERRACE_NO_GATES, isTerraceModel, projectModelId } from '../domain/models/catalog';
+import { defaultModelId, FENCE_MODELS, MIXED_FAMILIES, REMOVED_MODELS, TERRACE_NO_GATES, isTerraceModel, itemModelId, lastModelId, mixesFamilies } from '../domain/models/catalog';
 import { allFenceModels, customModelOf, effectiveModelId, registerCustomModels, setHiddenModels } from '../domain/models/customRegistry';
 import type { CustomModel } from '../domain/models/custom';
 import { drawnFrameOf, framedModelId, hasRealFrame, suggestFrameMaterial, wantsGateFrame } from '../domain/models/gateFrame';
@@ -134,7 +134,10 @@ interface AppState {
   patchItem: (id: string, patch: Partial<FenceSection> | Partial<Gate> | { widthMm?: number; heightMm?: number; bendDeg?: number }, key?: string) => void;
   patchItemParams: (id: string, patch: Partial<FenceSection['params']>, key?: string) => void;
   patchPost: (id: string, patch: Partial<Post>, key?: string) => void;
+  /** model ograde: '' = svi elementi projekta, inače izabrani element (i višestruki izbor u kome je) */
   setItemModel: (id: string, modelId: FenceModelId) => void;
+  /** svi elementi jednog modela u projektu prelaze na drugi model */
+  replaceModel: (fromModelId: FenceModelId, toModelId: FenceModelId) => void;
   /** ram kapije od kvadratne cevi (materijal iz cenovnika); null = bez rama */
   /** ram kapije: cev (null = bez rama, odnosno ram iz crteža) i koja strana cevi je čelo; važi i za ostale kapije po izabranom opsegu */
   setGateFrame: (itemId: string, materialId: string | null, rot?: 0 | 90) => void;
@@ -321,6 +324,28 @@ export const useAppStore = create<AppState>((set, get) => {
     registerCustomModels(customModels, get().materials);
     set((s) => ({ settings: { ...s.settings, customModels } }));
     return id;
+  };
+
+  /** promena modela ograde zadatih elemenata (ostali zadržavaju svoj model); novi elementi su posle toga tog modela */
+  const changeModelFor = (ids: string[], modelId: FenceModelId): void => {
+    const cur = currentProject();
+    if (!cur || !ids.length) return;
+    const targets = cur.items.filter((i) => ids.includes(i.id));
+    // ograda za terasu nema kapije: model se ne menja dok među izabranim ima kapija (ništa se ne briše samo od sebe)
+    if (isTerraceModel(modelId) && targets.some((i) => i.kind === 'gate')) {
+      get().setNotice('Nije moguće: ograde za terase nemaju kapije. Prvo uklonite kapije iz projekta.');
+      return;
+    }
+    if (mixesFamilies({ items: cur.items.filter((i) => !ids.includes(i.id)) }, modelId)) { get().setNotice(MIXED_FAMILIES); return; }
+    get().mutate((p) => changeModelOf(p, ids, modelId)); set((s) => ({ editor: { ...s.editor, activeModelId: modelId } }));
+    // tip kapije važi samo za svoju ogradu: kapija sa tipom druge ograde se vraća na običnu kapiju nove ograde
+    const list = get().settings.customModels ?? [];
+    const key = leafKeyOf(modelId, list);
+    for (const g of currentProject()?.items ?? []) {
+      if (!ids.includes(g.id)) continue;
+      const type = g.kind === 'gate' ? list.find((x) => x.id === g.design?.template?.id && x.kind === 'gate') : undefined;
+      if (type && type.leafModelId !== key) get().applyBasicGate(g.id, modelId);
+    }
   };
 
   /** krilo lučne klizne kapije u projektu: automatski model po podešavanjima (isti izbor → isti model); vraća njegov ID */
@@ -588,7 +613,9 @@ export const useAppStore = create<AppState>((set, get) => {
     openProject(id) {
       rememberProject(id);
       if (get().editor.projectId === id) return;
-      set((s) => ({ editor: { ...s.editor, projectId: id, selection: null, multi: [], multiPosts: [], history: emptyHistory<Project>(), notice: null } }));
+      // nastavak rada: novi elementi su modela poslednjeg elementa projekta
+      const last = lastModelId(get().projects.find((p) => p.id === id)?.items ?? []);
+      set((s) => ({ editor: { ...s.editor, projectId: id, selection: null, multi: [], multiPosts: [], history: emptyHistory<Project>(), notice: null, ...(last && last in FENCE_MODELS ? { activeModelId: last } : {}) } }));
     },
 
     patchProject(id, patch) {
@@ -715,8 +742,10 @@ export const useAppStore = create<AppState>((set, get) => {
       const cur = currentProject();
       if (!cur) return null;
       if (spec.kind === 'gate' && spec.gateModelId) return get().addGateFromModel(spec.gateModelId, index);
-      const modelId = projectModelId(cur.items) ?? get().editor.activeModelId; // projekat ima jedan model: novi element je istog modela
-      if (spec.kind === 'gate' && isTerraceModel(spec.modelId ?? modelId)) { get().setNotice(TERRACE_NO_GATES); return null; }
+      // projekat može da ima više modela: novi element je izabranog modela (katalog), a ostali elementi zadržavaju svoj
+      const modelId = (spec.kind === 'fence' || spec.kind === 'gate' ? spec.modelId : undefined) ?? get().editor.activeModelId;
+      if (spec.kind === 'gate' && isTerraceModel(modelId)) { get().setNotice(TERRACE_NO_GATES); return null; }
+      if ((spec.kind === 'fence' || spec.kind === 'gate') && mixesFamilies(cur, modelId)) { get().setNotice(MIXED_FAMILIES); return null; }
       // novi element ima mere i izgled ograde koja je već u projektu (izabrano polje, inače poslednja ograda)
       const sel = get().editor.selection;
       const { item, outerWidthMm: outer, clearWidthMm } = newItemFor(cur, spec, modelId, sel?.type === 'item' ? sel.id : null);
@@ -783,22 +812,18 @@ export const useAppStore = create<AppState>((set, get) => {
     patchItem(id, patch, key) { get().mutate((p) => updateItem(p, id, patch), key ? `${key}:${id}` : null); },
     patchItemParams(id, patch, key) { get().mutate((p) => updateItemParams(p, id, patch), key ? `${key}:${id}` : null); },
     patchPost(id, patch, key) { get().mutate((p) => updatePost(p, id, patch), key ? `${key}:${id}` : null); },
-    // model se menja za sve ograde i kapije u projektu (jedan izgled cele ograde)
-    setItemModel(_id, modelId) {
-      // ograda za terasu nema kapije: model se ne menja dok u projektu ima kapija (ništa se ne briše samo od sebe)
+    // model ograde: ceo projekat ('') ili izabrani element (sa višestrukim izborom); ostali elementi zadržavaju svoj model
+    setItemModel(id, modelId) {
       const cur = currentProject();
-      if (isTerraceModel(modelId) && cur?.items.some((i) => i.kind === 'gate')) {
-        get().setNotice('Nije moguće: ograde za terase nemaju kapije. Prvo uklonite kapije iz projekta.');
-        return;
-      }
-      get().mutate((p) => changeModelAll(p, modelId)); set((s) => ({ editor: { ...s.editor, activeModelId: modelId } }));
-      // tip kapije važi samo za svoju ogradu: kapija sa tipom druge ograde se vraća na običnu kapiju nove ograde
-      const list = get().settings.customModels ?? [];
-      const key = leafKeyOf(modelId, list);
-      for (const g of currentProject()?.items ?? []) {
-        const type = g.kind === 'gate' ? list.find((x) => x.id === g.design?.template?.id && x.kind === 'gate') : undefined;
-        if (type && type.leafModelId !== key) get().applyBasicGate(g.id, modelId);
-      }
+      if (!cur) return;
+      const multi = get().editor.multi;
+      const ids = id === '' ? cur.items.map((i) => i.id) : multi.length > 1 && multi.includes(id) ? multi : [id];
+      changeModelFor(ids, modelId);
+    },
+    replaceModel(fromModelId, toModelId) {
+      const cur = currentProject();
+      if (!cur || fromModelId === toModelId) return;
+      changeModelFor(cur.items.filter((i) => itemModelId(i) === fromModelId).map((i) => i.id), toModelId);
     },
     gateInfillWithFrame(modelId) {
       const m = customModelOf(modelId);
@@ -994,12 +1019,6 @@ export const useAppStore = create<AppState>((set, get) => {
       const m = (get().settings.customModels ?? []).find((x) => x.id === modelId);
       const cur = currentProject();
       if (!m || !cur) return null;
-      // tip kapije važi samo uz svoju ogradu: u projektu sa drugom ogradom se ne dodaje
-      const fence = projectModelId(cur.items);
-      if (fence && m.leafModelId && leafKeyOf(fence, get().settings.customModels) !== m.leafModelId) {
-        get().setNotice(`Tip kapije „${m.name}“ je za drugu ogradu. U ovom projektu se koristi ${FENCE_MODELS[fence]?.name ?? 'druga ograda'}.`);
-        return null;
-      }
       const id = get().addElement({ kind: 'gate', gateType: m.gate?.gateType ?? 'pedestrian', modelId: m.id as FenceModelId }, index);
       if (!id) return null;
       get().applyGateModel(id, modelId);
@@ -1089,7 +1108,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const d = specFromPreset(source.preset);
       // lučna kapija (kontra luk): krilo je automatski model sastavljen iz podešavanja luka (ram, savijena cev, uspravne, Γ vođica)
       // nudi se samo uz model ograde sa prekidačem „Može lučna klizna kapija“; tarabice, čep i razmak su iz tog modela
-      const archFence = source.arch ? archFenceOf(projectModelId(cur.items) ?? get().editor.activeModelId, get().settings.customModels) : null;
+      const archFence = source.arch ? archFenceOf(get().editor.activeModelId, get().settings.customModels) : null;
       if (source.arch && !archFence) return null;
       const arch = archFence && d.spec.support === 'ground_rail' ? archSpecFor(archFence, get().materials) : null;
       const spec: SlidingSpec = { ...d.spec, drawnLeaf: true, heightTotal: true, ...(source.radius && !arch && d.spec.support === 'ground_rail' ? { radius: defaultRadius(d.frameWidth), name: 'Radijus klizna kapija' } : {}), ...(arch ? { arch, name: 'Lučna klizna kapija' } : {}) };
