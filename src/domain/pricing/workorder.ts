@@ -1,7 +1,8 @@
 import { gateSpecWidth, leafWidthsForSpec } from '../geometry/gates';
 import { isStair, stairGroupAt, stairGroupSummary } from '../geometry/stair';
 import { computeInfill } from '../geometry/infill';
-import { computeLayout, railingWidthMm } from '../geometry/layout';
+import { computeLayout, isSpacer, railingWidthMm } from '../geometry/layout';
+import { isAddedPost } from '../models/factories';
 import { AUTOMATION_LABELS, colorText, HINGE_LABELS, LOCK_LABELS, MOUNTING_LABELS, POST_LABELS } from '../models/catalog';
 import type { ModelSpecs } from '../models/spec';
 import type { Material, Project } from '../models/types';
@@ -206,7 +207,12 @@ export function buildWorkOrder(project: Project, specs: ModelSpecs | undefined, 
     const n = project.items.length;
     const spacerRight = project.items[i]?.kind === 'opening' && Boolean((project.items[i] as { spacer?: boolean }).spacer);
     const spacerLeft = project.items[i - 1]?.kind === 'opening' && Boolean((project.items[i - 1] as { spacer?: boolean }).spacer);
-    const where = i === 0 ? 'Početak (levo)' : i === n ? 'Kraj (desno)' : spacerRight ? `Stub ograde uz: ${itemLabel(project.items, i - 1)}` : spacerLeft ? `Svoj stub: ${itemLabel(project.items, i)}` : `Između: ${itemLabel(project.items, i - 1)} i ${itemLabel(project.items, i)}`;
+    // stub koji je korisnik dodao (stubovi jedan do drugog): između kojih elemenata stoji
+    const realAt = (k: number, step: number): number => { while (k >= 0 && k < n && isSpacer(project.items[k])) k += step; return k; };
+    // svaki dodati stub je desni stub svog razmaknika (stubovi u nizu su isti, pa je broj „dodatnih“ tačan)
+    const added = isAddedPost(project.items[i - 1]);
+    const addedWhere = () => { const l = realAt(i - 1, -1); const r = realAt(i, 1); return `Dodatni stub: ${[l >= 0 ? itemLabel(project.items, l) : 'početak', r < n ? itemLabel(project.items, r) : 'kraj'].join(' – ')}`; };
+    const where = added ? addedWhere() : i === 0 ? 'Početak (levo)' : i === n ? 'Kraj (desno)' : spacerRight ? `Stub ograde uz: ${itemLabel(project.items, i - 1)}` : spacerLeft ? `Svoj stub: ${itemLabel(project.items, i)}` : `Između: ${itemLabel(project.items, i - 1)} i ${itemLabel(project.items, i)}`;
     return {
       // presek stuba (cev iz koje se seče): izabran materijal ili standardna cev iste mere
       name: `S${i + 1}`, where, type: ((own) => (own ? `${POST_LABELS[p.type]} · ${materials?.find((m) => m.id === own.materialId)?.name ?? ''}` : POST_LABELS[p.type]))(materials ? postMaterialLine(project, i, materials, layout.posts[i]?.lengthMm ?? p.heightMm) : null), widthMm: p.widthMm, heightMm: layout.posts[i]?.lengthMm ?? p.heightMm, mounting: MOUNTING_LABELS[p.mounting], color: colorLabel(p.color, p.finish),

@@ -4,7 +4,7 @@ import { CornerCutSettings } from './CornerCutSettings';
 import { colorHex, itemModelId, projectModelIds } from '../../domain/models/catalog';
 import { isTerraceBoundary, parseTerracePostId, patchTerracePost, restoreTerracePosts, setTerracePostsEnabled } from '../../domain/geometry/terracePosts';
 import { hasFreeStairPickets } from '../../domain/models/sharedTerrace';
-import { setPostLengths } from '../../domain/geometry/operations';
+import { addedPostsBeside, setPostLengths } from '../../domain/geometry/operations';
 import { CustomerField } from '../forms/CustomerField';
 import { GateModelPicker } from '../gates/GateModelPicker';
 import { ScopeField } from '../forms/ScopeField';
@@ -418,6 +418,28 @@ function ItemModelSelect({ project, id }: { project: Project; id: string }) {
 
 /* ---------- Izabrani element ---------- */
 /** stubovi kapije (za sve vrste kapija): zajednički stub sa susedom, ili svoj stub levo, desno ili sa obe strane, i razmak do susednog stuba */
+/** Stubovi koje korisnik dodaje uz element, levo ili desno, jedan do drugog (odmiče element za debljinu stuba). */
+function AddedPosts({ project, id }: { project: Project; id: string }) {
+  const st = useAppStore.getState();
+  const n = addedPostsBeside(project, id);
+  const row = (side: 'left' | 'right') => (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <span className="text-[13px] min-w-[86px]">{side === 'left' ? 'Levo' : 'Desno'}: <b className="tabular-nums" data-testid={`added-posts-${side}`}>{n[side]}</b></span>
+      <button className="btn btn-sm" data-testid={`add-post-${side}`} onClick={() => st.addPostBeside(id, side)}>+ Dodaj stub {side === 'left' ? 'levo' : 'desno'}</button>
+      {n[side] > 0 && <button className="btn btn-sm" data-testid={`remove-post-${side}`} onClick={() => st.removePostBeside(id, side)}>Ukloni</button>}
+    </div>
+  );
+  return (
+    <PropertyGroup title="Dodatni stubovi" testId="element-added-posts">
+      <div className="grid gap-1.5">
+        {row('left')}
+        {row('right')}
+        <p className="text-[12px] text-muted">Stub se dodaje odmah do postojećeg stuba i odmiče element za debljinu stuba. Može da se doda više stubova sa iste strane.</p>
+      </div>
+    </PropertyGroup>
+  );
+}
+
 function GateOwnPosts({ project, id, g }: { project: Project; id: string; g: Gate }) {
   const st = useAppStore.getState();
   const side: 'left' | 'right' | 'both' = g.ownPostsSide ?? 'both';
@@ -524,6 +546,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
         <ColorField stacked value={it.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={it.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
         <ValueSource source="Ručni unos" />
         </PropertyGroup>
+        {!isTerraceModel(it.modelId) && <AddedPosts project={project} id={id} />}
         {isTerraceModel(it.modelId) && isCustomModel(it.modelId) && <TerracePostSettings id={id} modelId={it.modelId} widthMm={li.clearWidth} heightMm={it.heightMm} params={it.params} stairSteps={stairGroupAt(project.items, index)?.steps} stairUp={(stairGroupAt(project.items, index)?.riseMm ?? 0) >= 0} />}
         <PropertyGroup title="Ispuna" testId="element-infill">
         {def.hasBars && (
@@ -656,6 +679,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
         <ColorField stacked value={g.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={g.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
         </PropertyGroup>
         <PropertyGroup title="Stubovi kapije"><GateOwnPosts project={project} id={id} g={g} /></PropertyGroup>
+        <AddedPosts project={project} id={id} />
         {/* krilo klizne kapije: model ograde ili nacrtan model kapije, kao kod ostalih kapija */}
         <SlidingPanel project={project} gate={g} />
         {g.sliding.drawnLeaf && <ReinforceSettings id={id} modelId={g.infillModelId} widthMm={li.clearWidth} heightMm={leafHeightOf(g)} params={g.params} />}
@@ -673,6 +697,7 @@ function ItemPanel({ project, id }: { project: Project; id: string }) {
         <ColorField stacked value={g.color} testId="field-color" onChange={(c) => st.setItemColor(id, c)} finish={g.finish} onFinishChange={(f) => st.setItemFinish(id, f)} />
         </PropertyGroup>
         <PropertyGroup title="Stubovi kapije"><GateOwnPosts project={project} id={id} g={g} /></PropertyGroup>
+        <AddedPosts project={project} id={id} />
         <PropertyGroup title="Otvaranje i okov">
         <SegmentedField label={g.gateType === 'sliding' ? 'Smer klizanja' : g.gateType === 'double' ? 'Aktivno krilo (sa ulice)' : 'Strana šarki'} testId="field-opening" value={g.opening} options={[{ value: 'left', label: 'Levo' }, { value: 'right', label: 'Desno' }]} onChange={(v) => st.patchItem(id, { opening: v, ...(g.gateType === 'double' && g.design?.activeLeaf ? { design: { ...g.design, activeLeaf: v } } : {}) })} />
         {swing && g.gateType !== 'double' && <></>}

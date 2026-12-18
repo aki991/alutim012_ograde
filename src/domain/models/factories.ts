@@ -143,6 +143,14 @@ export function createSpacer(widthMm: number = SPACER_DEFAULT_MM): Opening {
   return { kind: 'opening', id: uid('spacer'), widthMm, heightMm: 1, spacer: true };
 }
 
+/** razmaknik ispred stuba koji je korisnik dodao uz element: stubovi se dodiruju (širina se usklađuje sa stubovima) */
+export function createAddedPostSpacer(): Opening {
+  return { ...createSpacer(), addedPost: true };
+}
+
+/** razmaknik dodatog stuba (korisnik ga je dodao, ne nastaje i ne nestaje sam) */
+export const isAddedPost = (it: LayoutItem | undefined): boolean => it?.kind === 'opening' && Boolean(it.spacer) && Boolean(it.addedPost);
+
 /** da li kapija ima svoj stub sa date strane (levo ili desno, gledano spreda) */
 const ownsSide = (it: LayoutItem | undefined, side: 'left' | 'right'): boolean => it?.kind === 'gate' && Boolean(it.ownPosts) && (!it.ownPostsSide || it.ownPostsSide === side);
 const isGate = (it: LayoutItem | undefined): boolean => it?.kind === 'gate';
@@ -177,11 +185,16 @@ export function syncSpacers(project: Project): Project {
     outPosts.push(ownGatePost(posts[0]));
     changed = true;
   }
+  // dodati stubovi ne utiču na to da li kapija ima svoj stub: susedi se traže preko njih
+  const lastReal = (): LayoutItem | undefined => { for (let k = outItems.length - 1; k >= 0; k--) if (!isAddedPost(outItems[k])) return outItems[k]; return undefined; };
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    const prev = outItems[outItems.length - 1];
+    if (isAddedPost(it)) { outItems.push(it); outPosts.push(posts[i + 1]); continue; }
+    const prev = lastReal();
     if (isSpacer(it)) {
-      const next = items[i + 1];
+      let n = i + 1;
+      while (isAddedPost(items[n])) n++;
+      const next = items[n];
       const needed = (prev && !isSpacer(prev) && next && !isSpacer(next) && needsTwoPosts(prev, next))
         || (!prev && i === 0 && needsEndPost(next, 'left', posts[0]))
         || (!next && prev && !isSpacer(prev) && needsEndPost(prev, 'right', posts[i + 1]));

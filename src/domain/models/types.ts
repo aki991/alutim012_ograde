@@ -136,6 +136,8 @@ export interface Opening {
   bendDeg?: number;
   /** Tehnički razmak između dva susedna stuba (kapija sa svojim stubovima); ne prikazuje se kao element i ne ulazi u liste */
   spacer?: boolean;
+  /** Razmaknik ispred stuba koji je korisnik sam dodao uz element („Dodaj stub levo/desno“); ostaje dok se ne ukloni */
+  addedPost?: boolean;
   /** Širina otvora je zaključana: automatsko raspoređivanje do zadate ukupne dužine je ne menja */
   widthLocked?: boolean;
 }

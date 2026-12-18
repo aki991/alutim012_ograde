@@ -1,6 +1,6 @@
 import { uid } from '../../utils/id';
 import { FENCE_MODELS } from '../models/catalog';
-import { applyPostRoles, createPost } from '../models/factories';
+import { applyPostRoles, createAddedPostSpacer, createPost, isAddedPost } from '../models/factories';
 import { CONCRETE_POST_WIDTH_MM, PLINTH_DEFAULT_MM, type FenceModelId, FenceSection, type Finish, Gate, LayoutItem, Post, Project } from '../models/types';
 import { widthRangeFor } from '../validation/limits';
 import { computeLayout, fenceRuns, isHiddenPost, isSpacer, outerWidthMm, postHalfSum, sumModularWidths } from './layout';
@@ -119,6 +119,54 @@ export function setItemPostsRemoved(p: Project, id: string, removed: boolean): P
     return post.removed ? { ...post, removed: false } : post;
   });
   return { ...p, posts };
+}
+
+export type PostSide = 'left' | 'right';
+
+/** Koliko je stubova korisnik dodao uz element sa leve i desne strane (stubovi jedan do drugog). */
+export function addedPostsBeside(p: Project, id: string): { left: number; right: number } {
+  const i = indexOfItem(p, id);
+  if (i < 0) return { left: 0, right: 0 };
+  let left = 0; let right = 0;
+  for (let k = i - 1; k >= 0 && isSpacer(p.items[k]); k--) if (isAddedPost(p.items[k])) left++;
+  for (let k = i + 1; k < p.items.length && isSpacer(p.items[k]); k++) if (isAddedPost(p.items[k])) right++;
+  return { left, right };
+}
+
+/** zaključana ukupna dužina: ostala platna se prilagođavaju dodatom ili uklonjenom stubu; ako ne mogu, vraća se razlog */
+function refillAfterPosts(prev: Project, q: Project): { project: Project; problem: string | null } {
+  if (!isTotalLocked(q)) return { project: q, problem: null };
+  const res = autoFillToFixedTotal(q, q.settings.fillStrategy, q.items.filter(isSpacer).map((it) => it.id));
+  return res.remainingMm === 0 ? { project: res.project, problem: null }
+    : { project: prev, problem: `ukupna dužina je zaključana, a platna ne mogu da se prilagode stubu (${res.reason ?? 'granice širine'}). Otključajte ukupnu dužinu ili neko platno.` };
+}
+
+/**
+ * Dodaje stub uz element, levo ili desno, odmah pored postojećeg stuba (stubovi se dodiruju). Može više puta: svaki novi stub
+ * odmiče element za još jednu debljinu stuba. Novi stub je isti kao stub pored koga stoji; ulazi u sastavnicu, krojnu listu i nalog.
+ */
+export function addPostBeside(p: Project, id: string, side: PostSide): { project: Project; problem: string | null } {
+  const i = indexOfItem(p, id);
+  if (i < 0) return { project: p, problem: null };
+  const k = side === 'left' ? i : i + 1; // mesto razmaknika; novi stub je njegov desni stub
+  const items = [...p.items.slice(0, k), createAddedPostSpacer(), ...p.items.slice(k)];
+  const posts = [...p.posts.slice(0, k + 1), { ...p.posts[k], id: uid('post'), turnDeg: undefined }, ...p.posts.slice(k + 1)];
+  return refillAfterPosts(p, touch(applyPostRoles({ ...p, items, posts })));
+}
+
+/** Uklanja poslednji dodati stub uz element sa date strane (onaj najbliži elementu). */
+export function removePostBeside(p: Project, id: string, side: PostSide): { project: Project; problem: string | null } {
+  const i = indexOfItem(p, id);
+  if (i < 0) return { project: p, problem: null };
+  let k = -1;
+  if (side === 'left') { for (let j = i - 1; j >= 0 && isSpacer(p.items[j]); j--) if (isAddedPost(p.items[j])) { k = j; break; } }
+  else { for (let j = i + 1; j < p.items.length && isSpacer(p.items[j]); j++) if (isAddedPost(p.items[j])) { k = j; break; } }
+  if (k < 0) return { project: p, problem: null };
+  // razmaknik k stoji između stubova k i k+1; uklanja se stub bliži elementu
+  const drop = side === 'left' ? k + 1 : k;
+  const items = p.items.filter((_, j) => j !== k);
+  const posts = p.posts.filter((_, j) => j !== drop);
+  return refillAfterPosts(p, touch(applyPostRoles({ ...p, items, posts })));
 }
 
 /** Zadaje spoljnu (zauzetu) dužinu elementa: osa–osa se računa oduzimanjem polovina susednih stubova. */

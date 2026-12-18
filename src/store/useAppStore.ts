@@ -8,7 +8,7 @@ import { withSquareGlassMaterials, withTerraceMaterials } from '../data/terraceM
 import { createSeedData } from '../data/seed';
 import { loadAll, saveAll, wipeAll } from '../db';
 import {
-  changeColor, changeFinish, changeModelOf, widthChangeProblem, setItemsWidth, duplicateItem, indexOfItem, insertItem, moveItemBy, setItemPostsRemoved, setOuterWidth, withConcretePosts, updateItem, updateItemParams, updatePost,
+  addPostBeside, removePostBeside, type PostSide, changeColor, changeFinish, changeModelOf, widthChangeProblem, setItemsWidth, duplicateItem, indexOfItem, insertItem, moveItemBy, setItemPostsRemoved, setOuterWidth, withConcretePosts, updateItem, updateItemParams, updatePost,
 } from '../domain/geometry/operations';
 import { newItemFor } from '../domain/geometry/newItem';
 import { computeLayout } from '../domain/geometry/layout';
@@ -147,6 +147,10 @@ interface AppState {
   setItemFinish: (id: string, finish: import('../domain/models/types').Finish | undefined) => void;
   /** zadaje spoljnu širinu platna; sa zaključanom ukupnom dužinom se ostala platna prilagođavaju, a ako ne može — obaveštenje i bez izmene */
   setWidth: (id: string, outerMm: number, key?: string) => boolean;
+  /** dodaje stub uz element (levo ili desno), odmah do postojećeg; može više puta */
+  addPostBeside: (id: string, side: PostSide) => void;
+  /** uklanja dodati stub uz element sa date strane */
+  removePostBeside: (id: string, side: PostSide) => void;
   /**
    * širina iz svojstava elementa: svetla (platno bez stubića) ili spoljna (sa stubićima). Važi za izabrani opseg izmena
    * („Sva platna“: sva platna dobijaju istu širinu); ako ne može — obaveštenje i bez izmene
@@ -854,6 +858,20 @@ export const useAppStore = create<AppState>((set, get) => {
     },
     setItemColor(id, color) { get().mutate((p) => changeColor(p, id, color)); },
     setItemFinish(id, finish) { get().mutate((p) => changeFinish(p, id, finish)); },
+    addPostBeside(id, side) {
+      const cur = currentProject();
+      if (!cur) return;
+      const res = addPostBeside(cur, id, side);
+      if (res.problem) { get().setNotice(`Nije moguće: ${res.problem}`); return; }
+      get().mutate(() => res.project);
+    },
+    removePostBeside(id, side) {
+      const cur = currentProject();
+      if (!cur) return;
+      const res = removePostBeside(cur, id, side);
+      if (res.problem) { get().setNotice(`Nije moguće: ${res.problem}`); return; }
+      get().mutate(() => res.project);
+    },
     setWidth(id, outerMm, key) {
       const cur = currentProject();
       if (!cur) return false;
