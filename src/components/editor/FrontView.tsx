@@ -295,7 +295,7 @@ function LockIcon({ x, y, size, locked, kind, id, scale }: { x: number; y: numbe
   );
 }
 
-function DimLine({ x1, x2, y, text, sub, fs, scale, edit, color = '#17212e' }: { x1: number; x2: number; y: number; text: string; sub?: string; fs: number; scale: number; edit?: { kind: 'width' | 'clear' | 'height' | 'total'; id: string }; color?: string }) {
+function DimLine({ x1, x2, y, text, sub, fs, scale, edit, color = '#17212e' }: { x1: number; x2: number; y: number; text: string; sub?: string; fs: number; scale: number; edit?: { kind: 'width' | 'clear' | 'height' | 'total' | 'run'; id: string }; color?: string }) {
   const t = 5 / scale;
   const mid = (x1 + x2) / 2;
   const mode = dimMode(x2 - x1, scale, text);
@@ -702,7 +702,7 @@ function FrontViewBase({ project, scale, options, selectedId, selectedType, sele
                 <g key={`run-${r.from}`} data-testid="dim-run">
                   <line x1={r.x1} y1={groundY + 4 * px} x2={r.x1} y2={groundY + 106 * px} stroke="#c4b5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
                   <line x1={r.x2} y1={groundY + 4 * px} x2={r.x2} y2={groundY + 106 * px} stroke="#c4b5fd" strokeWidth={1 * px} strokeDasharray={`${3 * px} ${3 * px}`} />
-                  <DimLine x1={r.x1} x2={r.x2} y={groundY + 100 * px} text={fmtMm(r.x2 - r.x1)} sub="dužina ograde" fs={fs} scale={scale} color="#6d28d9" />
+                  <DimLine x1={r.x1} x2={r.x2} y={groundY + 100 * px} text={fmtMm(r.x2 - r.x1)} sub="dužina ograde" fs={fs} scale={scale} color="#6d28d9" edit={interactive ? { kind: 'run', id: items[r.from].id } : undefined} />
                 </g>
               ))}
             </g>

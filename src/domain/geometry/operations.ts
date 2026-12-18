@@ -3,7 +3,7 @@ import { FENCE_MODELS } from '../models/catalog';
 import { applyPostRoles, createPost } from '../models/factories';
 import { CONCRETE_POST_WIDTH_MM, PLINTH_DEFAULT_MM, type FenceModelId, FenceSection, type Finish, Gate, LayoutItem, Post, Project } from '../models/types';
 import { widthRangeFor } from '../validation/limits';
-import { computeLayout, isHiddenPost, isSpacer, outerWidthMm, postHalfSum, sumModularWidths } from './layout';
+import { computeLayout, fenceRuns, isHiddenPost, isSpacer, outerWidthMm, postHalfSum, sumModularWidths } from './layout';
 import { withoutCornerCut } from '../models/cornerCut';
 
 const touch = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
@@ -549,6 +549,49 @@ export function autoFillToFixedTotal(p: Project, strategy: 'proportional' | 'eve
     };
   }
   return { project, appliedMm: grow ? applied : -applied, remainingMm: 0 };
+}
+
+/**
+ * Zadaje dužinu jednog dela ograde između praznih otvora (kota „dužina ograde“, od spoljne ivice prvog do spoljne ivice
+ * poslednjeg stuba tog dela). Kao kod ukupne dužine: sva nezaključana polja ograde tog dela dobijaju istu spoljnu meru,
+ * a kapije, otvori i ostali delovi ograde ostaju isti. `firstIndex` je indeks prvog elementa dela.
+ */
+export function setRunLength(p: Project, firstIndex: number, lengthMm: number): FillResult {
+  const lay = computeLayout(p);
+  const run = fenceRuns(lay).find((r) => r.from === firstIndex);
+  if (!run) return { project: p, appliedMm: 0, remainingMm: 0, reason: 'Deo ograde nije pronađen.' };
+  const idx = Array.from({ length: run.to - run.from + 1 }, (_, k) => run.from + k);
+  const modular = idx.reduce((sum, i) => sum + p.items[i].widthMm, 0);
+  const ends = run.x2 - run.x1 - modular; // polovine krajnjih stubova dela
+  const target = Math.round(lengthMm - ends);
+  const applied = target - modular;
+  if (applied !== 0 && isTotalLocked(p)) {
+    return { project: p, appliedMm: 0, remainingMm: applied, reason: 'Ukupna dužina je zaključana, a promena dužine dela ograde menja ukupnu dužinu. Otključajte ukupnu dužinu.' };
+  }
+  const fences = idx.filter((i) => p.items[i].kind === 'fence' && !(p.items[i] as FenceSection).widthLocked);
+  if (fences.length === 0) {
+    return { project: p, appliedMm: 0, remainingMm: applied, reason: idx.some((i) => p.items[i].kind === 'fence') ? 'Sva platna ovog dela ograde su zaključana, pa nema šta da se prilagodi. Otključajte neko platno.' : 'U ovom delu nema platna ograde koje može da se prilagodi.' };
+  }
+  const fixed = idx.reduce((sum, i) => sum + (fences.includes(i) ? 0 : p.items[i].widthMm), 0);
+  const halves = fences.map((i) => postHalfSum(p, i));
+  const room = target - fixed; // osa–osa koju dele polja ograde ovog dela
+  const outer = Math.floor((room + halves.reduce((a, b) => a + b, 0)) / fences.length);
+  const widths = fences.map((_, k) => outer - halves[k]);
+  let rest = room - widths.reduce((a, b) => a + b, 0);
+  for (let k = widths.length - 1; rest > 0; k = (k - 1 + widths.length) % widths.length) { widths[k] += 1; rest -= 1; }
+  const range = widthRangeFor(p.items[fences[0]]);
+  const bad = widths.find((w) => w < range.min || w > range.max);
+  if (bad !== undefined || room <= 0) {
+    return {
+      project: p, appliedMm: 0, remainingMm: applied,
+      reason: (bad ?? 0) > range.max
+        ? `Polja ograde bi bila šira od dozvoljenih ${range.max} mm. Dodajte polje ili smanjite dužinu ovog dela.`
+        : `Polja ograde bi bila uža od dozvoljenih ${range.min} mm. Uklonite polje ili povećajte dužinu ovog dela.`,
+    };
+  }
+  const byIndex = new Map(fences.map((i, k) => [i, widths[k]]));
+  const items = p.items.map((it, i) => (byIndex.has(i) ? ({ ...it, widthMm: byIndex.get(i)! } as LayoutItem) : it));
+  return { project: touch({ ...p, items }), appliedMm: applied, remainingMm: 0 };
 }
 
 /**

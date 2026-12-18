@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { heightRangeFor, LIMITS, validateRange, widthRangeFor } from '../../domain/validation/limits';
 import type { Project } from '../../domain/models/types';
-import { computeLayout, outerWidthMm, postHalfSum } from '../../domain/geometry/layout';
-import { setAllPostHeights, setHeightsOfKind, setTotalLength, widthChangeProblem } from '../../domain/geometry/operations';
+import { computeLayout, fenceRuns, outerWidthMm, postHalfSum } from '../../domain/geometry/layout';
+import { setAllPostHeights, setHeightsOfKind, setRunLength, setTotalLength, widthChangeProblem } from '../../domain/geometry/operations';
 import { GATE_LABELS } from '../../domain/models/catalog';
 import { itemLabel } from '../../utils/labels';
 import { useAppStore } from '../../store/useAppStore';
@@ -10,9 +10,10 @@ import { Modal } from '../ui/Modal';
 
 /**
  * 'width' = spoljna širina elementa (sa stubovima), 'clear' = platno (svetla širina između stubova),
- * 'height-fence' / 'height-post' / 'height-gate' = visina svih platna / svih stubova / svih kapija (leve kote)
+ * 'height-fence' / 'height-post' / 'height-gate' = visina svih platna / svih stubova / svih kapija (leve kote),
+ * 'run' = dužina dela ograde između praznih otvora (id = prvi element dela)
  */
-export type DimKind = 'width' | 'clear' | 'height-fence' | 'height-post' | 'height-gate' | 'total';
+export type DimKind = 'width' | 'clear' | 'height-fence' | 'height-post' | 'height-gate' | 'total' | 'run';
 
 /**
  * Izmena mere sa kote: širina elementa (ukupna, sa stubovima), visina, ili ukupna dužina cele ograde —
@@ -23,45 +24,49 @@ export function DimEditModal({ project, id, kind, onClose }: { project: Project;
   return <SizeEditModal project={project} id={id} kind={kind} onClose={onClose} />;
 }
 
-function SizeEditModal({ project, id, kind, onClose }: { project: Project; id: string; kind: 'width' | 'clear' | 'total'; onClose: () => void }) {
+function SizeEditModal({ project, id, kind, onClose }: { project: Project; id: string; kind: 'width' | 'clear' | 'total' | 'run'; onClose: () => void }) {
   const items = project.items;
   const index = items.findIndex((i) => i.id === id);
   const item = items[index];
   const laid = computeLayout(project);
   const occupied = laid.occupiedMm;
+  const run = kind === 'run' ? fenceRuns(laid).find((r) => r.from === index) : undefined;
   // platno: razlika spoljne i svetle širine ostaje ista (to su stubovi), pa se menja spoljna širina za isti iznos
   const postsMm = kind === 'clear' && index >= 0 ? Math.round(outerWidthMm(project, index) - (laid.items[index]?.clearWidth ?? 0)) : 0;
-  const [text, setText] = useState(String(kind === 'total' ? Math.round(occupied) : kind === 'width' ? Math.round(outerWidthMm(project, index)) : Math.round(outerWidthMm(project, index)) - postsMm));
+  const [text, setText] = useState(String(kind === 'total' ? Math.round(occupied) : kind === 'run' ? Math.round(run ? run.x2 - run.x1 : 0) : kind === 'width' ? Math.round(outerWidthMm(project, index)) : Math.round(outerWidthMm(project, index)) - postsMm));
   const value = Number(text);
 
   // ukupna dužina: proba raspodele unapred, da se odmah vidi da li polja mogu da stanu
-  const totalTry = useMemo(() => (kind === 'total' && value > 0 ? setTotalLength(project, value) : null), [kind, project, value]);
+  const totalTry = useMemo(() => (kind === 'total' && value > 0 ? setTotalLength(project, value) : kind === 'run' && value > 0 ? setRunLength(project, index, value) : null), [kind, project, value, index]);
 
   if (kind !== 'total' && !item) return null;
+  if (kind === 'run' && !run) return null;
   const wide = kind === 'width' || kind === 'clear';
   const half = wide ? postHalfSum(project, index) : 0;
-  const base = kind === 'total' ? LIMITS.fixedTotal : widthRangeFor(item);
+  const base = kind === 'total' || kind === 'run' ? LIMITS.fixedTotal : widthRangeFor(item);
   const range = wide ? { min: Math.max(1, Math.round(base.min + half) - postsMm), max: Math.round(base.max + half) - postsMm } : base;
   const isGate = item?.kind === 'gate';
-  const label = kind === 'total' ? 'Ukupna dužina' : kind === 'clear' ? (isGate ? 'Širina kapije (između stubova)' : 'Širina platna (između stubova)') : 'Širina sa stubovima';
+  const label = kind === 'total' ? 'Ukupna dužina' : kind === 'run' ? 'Dužina ograde' : kind === 'clear' ? (isGate ? 'Širina kapije (između stubova)' : 'Širina platna (između stubova)') : 'Širina sa stubovima';
   const rangeCheck = validateRange(value, range, label);
   // zaključana ukupna dužina: ostala platna moraju da mogu da popune razliku
-  const lockProblem = kind !== 'total' && rangeCheck.ok && value > 0 ? widthChangeProblem(project, id, Math.round(value) + postsMm) : null;
+  const lockProblem = kind !== 'total' && kind !== 'run' && rangeCheck.ok && value > 0 ? widthChangeProblem(project, id, Math.round(value) + postsMm) : null;
   const error = !rangeCheck.ok ? rangeCheck.message : lockProblem ? `Nije moguće: ${lockProblem}` : totalTry?.reason;
   const ok = !error;
   const name = kind === 'total' ? 'Cela ograda — sva polja ograde dobijaju istu dužinu, kapije i otvori ostaju isti'
+    : kind === 'run' ? `Deo ograde ${itemLabel(items, run!.from)} – ${itemLabel(items, run!.to)} — sva polja ovog dela dobijaju istu dužinu; kapije, otvori i ostali delovi ostaju isti`
     : item.kind === 'gate' ? GATE_LABELS[item.gateType] : item.kind === 'opening' ? (item.bendDeg !== undefined ? 'Ugaoni spoj' : 'Prazan otvor') : itemLabel(items, index);
 
   const apply = () => {
     if (!ok) return;
     const st = useAppStore.getState();
     if (kind === 'total') st.mutate((p) => setTotalLength(p, Math.round(value)).project);
+    else if (kind === 'run') st.mutate((p) => setRunLength(p, index, Math.round(value)).project);
     else st.setWidth(id, Math.round(value) + postsMm);
     onClose();
   };
   return (
     <Modal
-      title={kind === 'total' ? 'Izmena ukupne dužine' : kind === 'clear' ? (isGate ? 'Izmena širine kapije' : 'Izmena širine platna') : isGate ? 'Izmena širine kapije sa stubovima' : 'Izmena širine sa stubovima'}
+      title={kind === 'total' ? 'Izmena ukupne dužine' : kind === 'run' ? 'Izmena dužine ograde' : kind === 'clear' ? (isGate ? 'Izmena širine kapije' : 'Izmena širine platna') : isGate ? 'Izmena širine kapije sa stubovima' : 'Izmena širine sa stubovima'}
       width={420}
       onClose={onClose}
       footer={<div className="flex justify-end gap-2 w-full"><button className="btn" onClick={onClose}>Otkaži</button><button className="btn btn-primary" data-testid="dim-apply" disabled={!ok} onClick={apply}>Primeni</button></div>}
